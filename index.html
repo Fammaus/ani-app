@@ -147,6 +147,14 @@ header .btn{min-height:38px;padding:4px 12px;font-size:15px;display:inline-flex;
 .punkt .mark{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--accent-soft);color:var(--accent)}
 .punkt.offen .mark{background:var(--warn-bg);color:var(--warn-ink)}
 .vliste{margin:0;padding-left:20px;font-size:15px;display:flex;flex-direction:column;gap:4px}
+.jetzt{border-color:var(--accent);border-width:2px}
+.jetzt .gross{font:700 21px/1.25 var(--display);overflow-wrap:anywhere;margin:0}
+.fragz{display:grid;grid-template-columns:1fr auto auto;gap:8px}
+.mik[aria-pressed="true"]{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-ink)}
+.punkt input[type=checkbox]{flex:none;width:26px;height:26px;accent-color:var(--accent)}
+.punkt.weg .titel{text-decoration:line-through;color:var(--muted)}
+.haken{display:flex;gap:10px;align-items:center;font-weight:700;min-height:44px}
+.haken input{width:22px;height:22px;accent-color:var(--accent);flex:none}
 .leer{color:var(--muted);text-align:center;padding:24px 8px}
 dialog{border:0;border-radius:16px;padding:0;background:var(--surface);color:var(--ink);width:min(560px,calc(100vw - 24px));max-height:calc(100% - 24px)}
 dialog::backdrop{background:rgba(8,20,22,.55)}
@@ -163,11 +171,12 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Ani-App</h1><span id="heute"></span><button type="button" class="btn" id="assiBtn">Assistent <span class="zahl" id="assiZahl" hidden></span></button></div></header>
+<header><div class="wrap"><h1>Ani-App</h1><span id="heute"></span><button type="button" class="btn" id="assiBtn"><span id="assiName">Assistent</span> <span class="zahl" id="assiZahl" hidden></span></button></div></header>
 <div id="note" role="status"><div class="wrap" id="noteText"></div></div>
 
 <main id="main">
   <div class="wrap" id="v-uebergabe">
+    <button type="button" class="btn primary" id="fuerDich" hidden></button>
     <section class="card stack" aria-labelledby="ufoTitel">
       <div class="row between"><h2 id="ufoTitel">Neue Übergabe</h2>
         <button type="button" class="btn quiet sm" id="felderBtn">Felder anpassen</button></div>
@@ -258,7 +267,21 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
   </div>
 
   <div class="wrap" id="v-assistent" hidden>
-    <div class="row between"><h2>Assistent</h2><span class="small muted" id="aStand"></span></div>
+    <div class="row between"><h2 id="aTitel">Assistent</h2><span class="small muted" id="aStand"></span></div>
+    <section class="card stack jetzt" aria-label="Das ist jetzt dran">
+      <div id="jFokus" class="stack" style="gap:6px"></div>
+      <div class="row" id="jKnoepfe"></div>
+      <div class="fragz">
+        <input type="text" id="jFrage" autocomplete="off" aria-label="Frage an den Assistenten" placeholder="z. B. Was ist am wichtigsten?">
+        <button type="button" class="btn mik" id="jMik" aria-pressed="false" hidden>Sprechen</button>
+        <button type="button" class="btn" id="jFragen">Fragen</button>
+      </div>
+      <div class="info" id="jAntwort" role="status" hidden></div>
+      <label class="haken" id="jAutoZeile"><input type="checkbox" id="jAuto"> Gleich sprechen, wenn ich den Assistenten öffne</label>
+      <p class="small muted" id="jMikInfo" style="margin:0" hidden>Beim Sprechen wandelt dein Browser die Sprache in Text um. Dabei kann der Ton an Google oder Apple gehen, deshalb bitte keine Namen von Patienten oder Gesundheitsdaten sagen.</p>
+    </section>
+    <section class="stack" id="aMeine" style="gap:8px"></section>
+    <section class="stack" id="aTeam" style="gap:8px" hidden></section>
     <section class="card stack" id="aDiktat" hidden>
       <h2>Dem Assistenten diktieren</h2>
       <p class="small muted" style="margin:0">Schreib oder sprich, was eingetragen werden soll, zum Beispiel Bestände, Mindestbestände, Dienste oder neue Listeneinträge. Du siehst jeden Vorschlag, bevor etwas gespeichert wird. Den Medikationsplan ändert der Assistent nicht.</p>
@@ -300,9 +323,9 @@ input[type=email]{width:100%;border:1.5px solid var(--line);border-radius:10px;p
 const PROJEKT = "https://apqshlffswcwtbolmmqi.supabase.co", SCHLUESSEL = "sb_publishable_alVCorZp6amHbCuzkN3SDA_laA6-fAq";
 const g = id => document.getElementById(id);
 const zeige = (text, form, abmelden) => { g("login").hidden = false; g("lText").textContent = text; g("lForm").hidden = !form; g("lAbmelden").hidden = !abmelden; };
-let fertig, rolle = null, email = "", drin = false;
-const bereit = new Promise(r => { fertig = r; });
-window.claude = { use: n => n === "db" ? bereit : Promise.resolve(n === "user" ? { isOwner: async () => rolle === "chef" } : null) };
+let fertig, aufgabenDa, rolle = null, email = "", drin = false;
+const bereit = new Promise(r => { fertig = r; }), aufgabenBereit = new Promise(r => { aufgabenDa = r; });
+window.claude = { use: n => n === "db" ? bereit : n === "aufgaben" ? aufgabenBereit : Promise.resolve(n === "user" ? { isOwner: async () => rolle === "chef" } : null) };
 if (!window.supabase){ zeige("Die Anmeldung konnte nicht geladen werden. Bitte die Internetverbindung prüfen und die Seite neu laden.", false, false); return; }
 const sb = window.supabase.createClient(PROJEKT, SCHLUESSEL);
 
@@ -369,6 +392,25 @@ function live(){
   document.addEventListener("visibilitychange", frisch); window.addEventListener("online", frisch);
 }
 
+/* ---- Aufgaben: eigene Tabelle. Die Datenbank gibt jeder Pflegekraft nur ihre eigenen Zeilen heraus. ---- */
+function aufgabenZugriff(name){
+  const ok = ({ data, error }) => { if (error) throw error; return data; };
+  let hoerer = null, nr = 0;
+  const laden = async () => { const n = ++nr;
+    try { const d = ok(await sb.from("aufgaben").select("*").order("erstellt").limit(2000)); if (n === nr && hoerer) hoerer(d, null); }
+    catch (e) { if (n === nr && hoerer) hoerer(null, e); } };
+  const danach = async p => { try { ok(await p); } finally { await laden(); } };
+  return {
+    ich: email, name,
+    leute: async () => ok(await sb.from("mitglieder").select("email,name,rolle").order("name")),
+    abo: fn => { hoerer = fn; laden(); sb.channel("aufgaben").on("postgres_changes", { event: "*", schema: "public", table: "aufgaben" }, laden).subscribe();
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") laden(); }); window.addEventListener("online", laden); },
+    neu: zeilen => danach(sb.from("aufgaben").insert(zeilen)),
+    aendern: (id, d) => danach(sb.from("aufgaben").update(d).eq("id", id)),
+    loeschen: id => danach(sb.from("aufgaben").delete().eq("id", id))
+  };
+}
+
 /* ---- Anmeldung ---- */
 async function pruefe(session){
   if (!session){ if (drin) return location.reload(); return zeige("Bitte melde dich mit deiner E-Mail-Adresse an. Du bekommst einen Link zugeschickt, ein Passwort brauchst du nicht.", true, false); }
@@ -377,7 +419,7 @@ async function pruefe(session){
   const { data, error } = await sb.from("mitglieder").select("rolle,name").eq("email", email).maybeSingle();
   if (error) return zeige("Die Anmeldung konnte gerade nicht geprüft werden. Bitte die Seite neu laden.", false, true);
   if (!data) return zeige("Für " + email + " ist noch kein Zugang eingerichtet. Bitte wende dich an Jenny.", false, true);
-  rolle = data.rolle; drin = true; g("login").hidden = true; live(); fertig(DB); zugaenge();
+  rolle = data.rolle; drin = true; g("login").hidden = true; live(); fertig(DB); aufgabenDa(aufgabenZugriff(data.name || "")); zugaenge();
 }
 sb.auth.onAuthStateChange((ereignis, session) => { if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(ereignis)) setTimeout(() => pruefe(session), 0); });
 g("lForm").addEventListener("submit", async e => {
@@ -801,7 +843,7 @@ function bereichDialog(b){
 /* ---------- Rahmen ---------- */
 function baueTabs(){
   $("tabs").replaceChildren(...TABS.map(([id, name]) =>
-    el("button", {type:"button", "aria-current":S.tab === id ? "page" : null, onclick:() => { S.tab = id; S.such = ""; $("suche").value = ""; baueTabs(); render(); $("main").scrollTo({top:0}); }}, icon(id), name)));
+    el("button", {type:"button", "aria-current":S.tab === id ? "page" : null, onclick:() => { sprechStopp(); S.tab = id; S.such = ""; $("suche").value = ""; baueTabs(); render(); $("main").scrollTo({top:0}); }}, icon(id), name)));
 }
 function render(){
   if (dlg.open){ S.dirty = true; return; }
@@ -815,7 +857,10 @@ function render(){
   else if (S.tab === "assistent") renderAssistent();
   else renderListe();
   const offenP = S.frisch.b && S.frisch.e ? punkte().filter(p => !p.ok).length : 0;
-  $("assiZahl").hidden = !offenP; $("assiZahl").textContent = offenP;
+  const meine = meineOffen().length, marke = S.chef ? offenP + meine : meine;
+  $("assiZahl").hidden = !marke; $("assiZahl").textContent = marke;
+  $("assiName").textContent = $("aTitel").textContent = S.chef ? "Assistent" : "Für mich";
+  $("fuerDich").hidden = S.tab !== "uebergabe" || !meine; $("fuerDich").textContent = meine === 1 ? "Du hast eine offene Aufgabe" : "Du hast " + meine + " offene Aufgaben";
 }
 
 /* ================= Dienstplan, Verfügbarkeiten, Abgabe, Assistent ================= */
@@ -1047,43 +1092,47 @@ function uebernehmenDienst(x){
 
 /* ---------- Assistent: Befüllungsplan ---------- */
 function punkte(){
-  const P = [], add = (g, titel, ok, text, ziel, aktion) => P.push({g, titel, ok, text, ziel, aktion});
+  const P = [], add = (g, titel, ok, text, ziel, aktion, p = 4) => P.push({g, titel, ok, text, ziel, aktion, p});
   const med = S.eintraege.filter(e => e.b === "medikationsplan"), mg = S.assi && S.assi.medGeprueft;
-  add("Medikamente", "Medikationsplan mit dem ärztlichen Plan abgleichen", !!mg, mg ? "Bestätigt von " + mg.name + " am " + new Date(mg.zeit).toLocaleDateString("de-DE") : med.length + " Einträge stehen im Plan und sind noch nicht als abgeglichen bestätigt.", {tab:"mehr", sel:"medikationsplan"}, mg ? null : "med");
+  add("Medikamente", "Medikationsplan mit dem ärztlichen Plan abgleichen", !!mg, mg ? "Bestätigt von " + mg.name + " am " + new Date(mg.zeit).toLocaleDateString("de-DE") : med.length + " Einträge stehen im Plan und sind noch nicht als abgeglichen bestätigt.", {tab:"mehr", sel:"medikationsplan"}, mg ? null : "med", 1.2);
   const mu = med.filter(e => !(e.w && e.w.dosis) || !(e.w && (e.w.zeiten || e.w.bereich))).length;
-  add("Medikamente", "Dosis und Uhrzeiten bei jedem Medikament", med.length > 0 && !mu, !med.length ? "Noch kein Medikament eingetragen." : mu ? mu + " Einträge ohne Dosis oder Uhrzeit" : "Alle " + med.length + " Einträge haben Dosis und Uhrzeit.", {tab:"mehr", sel:"medikationsplan"});
+  add("Medikamente", "Dosis und Uhrzeiten bei jedem Medikament", med.length > 0 && !mu, !med.length ? "Noch kein Medikament eingetragen." : mu ? mu + " Einträge ohne Dosis oder Uhrzeit" : "Alle " + med.length + " Einträge haben Dosis und Uhrzeit.", {tab:"mehr", sel:"medikationsplan"}, null, med.length ? 2 : 3);
   for (const b of S.bereiche.filter(x => x.gruppe === "material").sort(nachOrder)){
     const es = eintraegeVon(b), g = es.filter(e => zahl(e.w && e.w.bestand) != null).length, m = es.filter(e => zahl(e.w && e.w.mindest) != null).length;
     const tx = es.filter(e => e.w && e.w.monat && zahl(e.w.monat) == null).length, k = es.filter(istKnapp).length, z = {tab:"material", sel:b.id};
     add("Bestände", b.name + ": Bestand zählen", es.length > 0 && g === es.length, g + " von " + es.length + " Artikeln gezählt", z);
     add("Bestände", b.name + ": Mindestbestand festlegen", es.length > 0 && m === es.length, m + " von " + es.length + " Artikeln haben einen Mindestbestand", z);
     if (tx) add("Bestände", b.name + ": Monatsmenge als Zahl eintragen", false, tx + " Artikel haben einen Text statt einer Zahl, dort gibt es keinen Bestellvorschlag.", z);
-    if (k) add("Bestände", b.name + ": knappe Artikel nachbestellen", false, k + " Artikel am oder unter dem Mindestbestand", z);
+    if (k) add("Bestände", b.name + ": knappe Artikel nachbestellen", false, k + " Artikel am oder unter dem Mindestbestand", z, null, es.some(e => istKnapp(e) && zahl(e.w.bestand) === 0) ? 1.1 : 2);
   }
   const heute = heuteISO(); let offen = 0, hinw = 0;
   for (let i = 0; i < 14; i++){ const p = pruefe(addTage(heute, i)); offen += p.offen.length; hinw += p.w.length; }
-  add("Dienstplan", "Die nächsten 14 Tage besetzen", offen === 0, offen ? offen + " von 28 Schichten sind offen" : "Alle 28 Schichten sind besetzt.", {tab:"dienst", dsub:"plan", monat:heute.slice(0, 7)});
-  if (hinw) add("Dienstplan", "Schichtzeiten prüfen", false, hinw + (hinw === 1 ? " Hinweis" : " Hinweise") + " zu Lücken, Überschneidungen oder Ruhezeiten in den nächsten 14 Tagen", {tab:"dienst", dsub:"plan", monat:heute.slice(0, 7)});
+  const nah = [heute, addTage(heute, 1)].flatMap(d => pruefe(d).offen.map(s => (d === heute ? "heute " : "morgen ") + SCHICHT[s]));
+  if (nah.length && S.frisch.d) add("Dienstplan", "Dienste für heute und morgen besetzen", false, "Im Plan noch offen: " + nah.join(", "), {tab:"dienst", dsub:"plan", monat:heute.slice(0, 7)}, null, 1);
+  add("Dienstplan", "Die nächsten 14 Tage besetzen", offen === 0, offen ? offen + " von 28 Schichten sind offen" : "Alle 28 Schichten sind besetzt.", {tab:"dienst", dsub:"plan", monat:heute.slice(0, 7)}, null, 2.2);
+  if (hinw) add("Dienstplan", "Schichtzeiten prüfen", false, hinw + (hinw === 1 ? " Hinweis" : " Hinweise") + " zu Lücken, Überschneidungen oder Ruhezeiten in den nächsten 14 Tagen", {tab:"dienst", dsub:"plan", monat:heute.slice(0, 7)}, null, 2);
   const nm = addMonat(heute.slice(0, 7), 1), pn = pflegeNamen(), vz = pn.filter(n => { const d = verfDoc(n, nm); return d && Object.keys(d.tage || {}).length; }).length;
-  add("Dienstplan", "Verfügbarkeiten für " + monatName(nm) + " eintragen", pn.length > 0 && vz === pn.length, vz + " von " + pn.length + " Pflegekräften haben Angaben gemacht", {tab:"dienst", dsub:"verf", monat:nm});
+  add("Dienstplan", "Verfügbarkeiten für " + monatName(nm) + " eintragen", pn.length > 0 && vz === pn.length, vz + " von " + pn.length + " Pflegekräften haben Angaben gemacht", {tab:"dienst", dsub:"verf", monat:nm}, null, Number(heute.slice(8)) >= 20 ? 2.1 : 3);
   const abg = S.dienste.filter(x => x.abgabe && x.datum >= heute).length;
-  if (abg) add("Dienstplan", "Abgegebene Dienste neu besetzen", false, abg + (abg === 1 ? " Dienst wartet" : " Dienste warten") + " auf Übernahme", {tab:"dienst", dsub:"tausch"});
+  if (abg) add("Dienstplan", "Abgegebene Dienste neu besetzen", false, abg + (abg === 1 ? " Dienst wartet" : " Dienste warten") + " auf Übernahme", {tab:"dienst", dsub:"tausch"}, null, 2);
   const ub = S.uebergaben.filter(u => !u.uebernommen).length;
-  add("Übergaben", "Übergaben als übernommen bestätigen", ub === 0, ub ? ub + (ub === 1 ? " Übergabe ist" : " Übergaben sind") + " noch nicht bestätigt" : S.uebergaben.length ? "Alle Übergaben sind bestätigt." : "Noch keine Übergabe geschrieben.", {tab:"uebergabe"});
+  add("Übergaben", "Übergaben als übernommen bestätigen", ub === 0, ub ? ub + (ub === 1 ? " Übergabe ist" : " Übergaben sind") + " noch nicht bestätigt" : S.uebergaben.length ? "Alle Übergaben sind bestätigt." : "Noch keine Übergabe geschrieben.", {tab:"uebergabe"}, null, 2);
   const marke = /noch eintragen|bitte prüfen|bitte bestätigen/i;
   for (const b of [...S.bereiche].sort(nachOrder)){
     const es = eintraegeVon(b), tk = b.felder && b.felder[0] ? b.felder[0].k : "name", z = {tab:b.gruppe, sel:b.id};
     if (!es.length) add("Offene Angaben", b.name + " füllen", false, "In diesem Bereich steht noch kein Eintrag.", z);
-    for (const e of es){ const t = Object.values(e.w || {}).find(v => marke.test(String(v))); if (t) add("Offene Angaben", b.name + ": " + ((e.w && e.w[tk]) || "Eintrag"), false, String(t), z); }
+    for (const e of es){ const t = Object.values(e.w || {}).find(v => marke.test(String(v))); if (t) add("Offene Angaben", b.name + ": " + ((e.w && e.w[tk]) || "Eintrag"), false, String(t), z, null, 3); }
   }
   return P;
 }
 function geheZu(z){
+  sprechStopp();
   S.tab = z.tab; if (z.sel) S.sel[z.tab] = z.sel; if (z.dsub) S.dsub = z.dsub;
   if (z.monat && z.monat !== S.monat){ S.monat = z.monat; aboDienste(); }
   S.such = ""; $("suche").value = ""; baueTabs(); render(); $("main").scrollTo({top:0});
 }
 function renderAssistent(){
+  renderJetzt(); renderAufgaben();
   if (!(S.frisch.b && S.frisch.e)){ $("aStand").textContent = ""; $("aPlan").replaceChildren(el("div", {class:"leer", text:"Der Assistent prüft die Daten …"})); return; }
   const P = punkte(), offen = P.filter(p => !p.ok).length, out = [];
   $("aStand").textContent = offen ? offen + " von " + P.length + " Punkten offen" : "Alles erledigt";
@@ -1102,7 +1151,186 @@ function medBestaetigen(){
     [knopf("Abbrechen", "", zu), knopf("Bestätigen", "primary", async () => { const n = name.value.trim(); if (!n) return toast("Bitte den Namen eintragen.");
       zu(); await schreiben("assi", () => S.db.doc("einstellungen/assistent").set({...(S.assi || {}), medGeprueft:{name:n, zeit:new Date().toISOString()}})); })]);
 }
-$("assiBtn").addEventListener("click", () => { S.tab = "assistent"; baueTabs(); render(); $("main").scrollTo({top:0}); });
+function zumAssistenten(){ S.tab = "assistent"; S.fokus = 0; $("jAntwort").hidden = true; baueTabs(); render(); $("main").scrollTo({top:0}); if (STIMME && autoAn()) vorlesen(); }
+$("assiBtn").addEventListener("click", zumAssistenten);
+$("fuerDich").addEventListener("click", zumAssistenten);
+
+/* ================= Aufgaben: nur für die jeweilige Person und die Verwalterin sichtbar ================= */
+let AUF = null;
+S.aufgaben = []; S.fokus = 0;
+const PRIO = {dringend:"Dringend", wichtig:"Wichtig", normal:"Normal"};
+const langTag = iso => { const h = heuteISO(); return iso === h ? "heute" : iso === addTage(h, 1) ? "morgen" : new Date(iso + "T12:00:00").toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long"}); };
+const stufeA = a => { const h = heuteISO(), f = a.faellig; return f && f < h ? 0 : a.prio === "dringend" ? .5 : f === h ? .8 : a.prio === "wichtig" ? 1.9 : f && f <= addTage(h, 3) ? 1.95 : 2.9; };
+const sortA = (a, b) => stufeA(a) - stufeA(b) || String(a.faellig || "9").localeCompare(String(b.faellig || "9")) || String(a.erstellt).localeCompare(String(b.erstellt));
+const meineOffen = () => AUF ? S.aufgaben.filter(a => a.fuer === AUF.ich && !a.erledigt).sort(sortA) : [];
+const fristText = a => !a.faellig ? "" : a.faellig < heuteISO() ? "Überfällig seit " + langTag(a.faellig) : "Bis " + langTag(a.faellig);
+async function aufTun(fn, okText){ try { await fn(); if (okText) toast(okText); return true; } catch(e){ toast("Nicht gespeichert. Bitte gleich noch einmal versuchen."); render(); return false; } }
+const abhaken = (a, ja) => aufTun(() => AUF.aendern(a.id, {erledigt:ja ? new Date().toISOString() : null}), ja ? "Erledigt." : "Wieder offen.");
+
+function aufgabeZeile(a, verwalten){
+  const pr = a.erledigt ? null : a.prio !== "normal" ? el("span", {class:"pill " + (a.prio === "dringend" ? "warn" : "cat"), text:PRIO[a.prio]}) : null;
+  const zeit = a.erledigt ? "Erledigt am " + new Date(a.erledigt).toLocaleDateString("de-DE") + ", " + fmtZeit(a.erledigt) : fristText(a);
+  return el("div", {class:"punkt" + (a.erledigt ? " weg" : stufeA(a) < 1 ? " offen" : "")},
+    verwalten ? null : el("input", {type:"checkbox", checked:!!a.erledigt, "aria-label":a.titel + " abhaken", onchange:e => abhaken(a, e.target.checked)}),
+    el("div", {class:"grow"}, el("div", {class:"titel", text:a.titel}), a.details ? el("div", {class:"lang", text:a.details}) : null,
+      zeit || pr ? el("div", {class:"row small muted", style:"gap:4px 8px"}, pr, zeit) : null),
+    verwalten ? knopf("Ändern", "sm quiet", () => aufgabeDialog(a)) : null);
+}
+function renderAufgaben(){
+  const m = $("aMeine"), t = $("aTeam"); m.hidden = !AUF; t.hidden = !AUF || !S.chef; if (!AUF) return;
+  const grenze = new Date(Date.now() - 7 * 864e5).toISOString();
+  const offen = meineOffen(), fertig = S.aufgaben.filter(a => a.fuer === AUF.ich && a.erledigt && a.erledigt > grenze);
+  m.replaceChildren(...[el("h2", {text:"Meine Aufgaben"}),
+    S.aufgabenFehler ? el("div", {class:"info", text:"Die Aufgaben können gerade nicht geladen werden."}) : null,
+    ...(offen.length || fertig.length ? [...offen, ...fertig].map(a => aufgabeZeile(a, false)) : [el("div", {class:"leer", text:"Für dich ist gerade keine Aufgabe eingetragen."})]),
+    S.chef ? null : el("p", {class:"small muted", style:"margin:0", text:"Diese Aufgaben sehen nur du und die Verwaltung (Jenny)."})].filter(Boolean));
+  if (!S.chef) return;
+  const rest = S.aufgaben.filter(a => a.fuer !== AUF.ich && (!a.erledigt || a.erledigt > grenze)), out = [];
+  for (const mail of [...new Set(rest.map(a => a.fuer))].sort((a, b) => leuteName(a).localeCompare(leuteName(b)))){
+    const as = rest.filter(a => a.fuer === mail), o = as.filter(a => !a.erledigt).sort(sortA);
+    out.push(el("h3", {text:leuteName(mail) + " · " + (o.length ? o.length + " offen" : "alles erledigt")}), ...o.map(a => aufgabeZeile(a, true)), ...as.filter(a => a.erledigt).map(a => aufgabeZeile(a, true)));
+  }
+  t.replaceChildren(el("div", {class:"row between"}, el("h2", {text:"Aufgaben fürs Team"}), knopf("+ Aufgabe vergeben", "sm primary", () => aufgabeDialog(null))),
+    el("p", {class:"small muted", style:"margin:0", text:"Jede Pflegekraft sieht nur ihre eigenen Aufgaben. Erledigtes bleibt hier sieben Tage stehen."}),
+    ...(out.length ? out : [el("div", {class:"leer", text:"Noch keine Aufgabe vergeben."})]));
+}
+S.leute = [];
+const leuteName = mail => { const l = S.leute.find(x => x.email === mail); return (l && l.name) || mail; };
+async function leuteLaden(){ if (AUF && S.chef) try { S.leute = await AUF.leute(); } catch(e){} }
+async function aufgabeDialog(a, vor){
+  await leuteLaden();
+  if (!S.leute.length) return toast("Das Team konnte nicht geladen werden.");
+  const v = a || vor || {};
+  const wer = S.leute.map(l => el("label", {class:"haken"}, el("input", {type:"checkbox", value:l.email, checked:v.fuer === l.email}), (l.name || l.email) + (l.email === AUF.ich ? " (ich)" : "")));
+  const titel = el("input", {type:"text", id:"au-titel", maxlength:"200", autocomplete:"off", value:v.titel || "", placeholder:"z. B. Absauggerät reinigen"});
+  const det = el("textarea", {id:"au-det", rows:3, maxlength:"2000", value:v.details || ""}), frist = el("input", {type:"date", id:"au-frist", value:v.faellig || ""});
+  const prio = el("select", {id:"au-prio"}, Object.entries(PRIO).map(([k, n]) => el("option", {value:k, text:n}))); prio.value = v.prio || "normal";
+  dialog(a ? "Aufgabe für " + leuteName(a.fuer) : "Aufgabe vergeben", [
+    a ? null : el("div", {role:"group", "aria-label":"Für wen"}, el("div", {class:"small", style:"font-weight:700", text:"Für wen? Bei mehreren bekommt jede ihre eigene Aufgabe."}), wer),
+    el("label", {class:"f"}, "Aufgabe", titel), el("label", {class:"f"}, "Einzelheiten (optional)", det),
+    el("div", {class:"two"}, el("label", {class:"f"}, "Priorität", prio), el("label", {class:"f"}, "Bis wann (optional)", frist))
+  ], [a ? knopf("Löschen", "danger", () => fragen("Aufgabe löschen?", "„" + a.titel + "“ verschwindet auch bei " + leuteName(a.fuer) + ".", "Löschen", () => aufTun(() => AUF.loeschen(a.id), "Aufgabe gelöscht."))) : null,
+    a && a.erledigt ? knopf("Wieder öffnen", "", () => { zu(); abhaken(a, false); }) : null,
+    knopf("Abbrechen", "", zu), knopf(a ? "Speichern" : "Vergeben", "primary", async e => {
+      const d = {titel:titel.value.trim(), details:det.value.trim(), prio:prio.value, faellig:frist.value || null};
+      if (!d.titel) return toast("Bitte die Aufgabe eintragen.");
+      const ziele = wer.map(w => w.firstChild).filter(i => i.checked).map(i => i.value);
+      if (!a && !ziele.length) return toast("Bitte auswählen, für wen die Aufgabe ist.");
+      const b = e.currentTarget; b.disabled = true;
+      const ok = await aufTun(() => a ? AUF.aendern(a.id, d) : AUF.neu(ziele.map(m => ({...d, fuer:m}))), a ? "Aufgabe gespeichert." : "Aufgabe vergeben.");
+      b.disabled = false; if (ok) zu();
+    })]);
+}
+
+/* ================= Sprechender Assistent: sortiert nach Priorität, liest vor, hört zu ================= */
+const STIMME = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window ? window.speechSynthesis : null;
+const HOEREN = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let sprichtNr = 0, spricht = false, ohr = null;
+/* Stimmen, die auf dem Gerät laufen, haben Vorrang: dann verlässt der Text das Gerät nicht. */
+function stimme(){ const v = STIMME.getVoices().filter(x => /^de/i.test(x.lang)); return v.find(x => x.localService && x.default) || v.find(x => x.localService) || v[0] || null; }
+if (STIMME) STIMME.getVoices();
+function sprechStopp(){ sprichtNr++; if (STIMME) STIMME.cancel(); if (ohr) try { ohr.abort(); } catch(e){} if (spricht){ spricht = false; jetztKnoepfe(); } }
+function sprich(saetze){
+  if (!STIMME) return;
+  STIMME.cancel(); const nr = ++sprichtNr, v = stimme(), teile = saetze.filter(Boolean);
+  if (!teile.length) return;
+  spricht = true; jetztKnoepfe();
+  teile.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; if (v) u.voice = v;
+    const ende = () => { if (nr === sprichtNr && spricht){ spricht = false; jetztKnoepfe(); } };
+    if (i === teile.length - 1) u.onend = ende; u.onerror = ende; STIMME.speak(u); });
+}
+function rangliste(){
+  const auf = meineOffen().map(a => ({p:stufeA(a), titel:a.titel, text:[a.details, fristText(a)].filter(Boolean).join(" · "), aufgabe:a}));
+  const daten = S.frisch.b && S.frisch.e ? punkte().filter(p => !p.ok && (S.chef || p.g === "Übergaben" || (p.ziel && p.ziel.dsub === "tausch"))) : [];
+  return [...auf, ...daten].map((x, i) => ({...x, i})).sort((a, b) => a.p - b.p || a.i - b.i);
+}
+const stufe = p => p < 1.9 ? "Dringend" : p < 2.9 ? "Bald" : "Wenn Zeit ist";
+const satz = t => { t = String(t || "").replace(/ · /g, ". ").trim(); return t && !/[.!?]$/.test(t) ? t + "." : t; };
+function gruss(){ const h = new Date().getHours(), n = AUF && AUF.name ? " " + AUF.name.split(" ")[0] : ""; return (h < 5 ? "Hallo" : h < 11 ? "Guten Morgen" : h < 18 ? "Hallo" : "Guten Abend") + n + "."; }
+const nichtsOffen = () => S.chef ? "Es ist nichts mehr offen." : "Für dich ist gerade nichts offen.";
+function punktSaetze(x, vorne){ return [satz(vorne + x.titel), satz(x.text)]; }
+function ueberblick(){
+  const L = rangliste(); if (!L.length) return [gruss(), nichtsOffen()];
+  const dr = L.filter(x => stufe(x.p) === "Dringend").length;
+  return [gruss(), L.length === 1 ? "Ein Punkt ist offen." : L.length + " Punkte sind offen" + (dr ? ", davon " + dr + " dringend." : "."),
+    ...punktSaetze(L[0], "Am wichtigsten ist: "), L[1] ? satz("Danach kommt: " + L[1].titel) : "", L[2] ? satz("Und dann: " + L[2].titel) : ""];
+}
+const autoAn = () => { try { const v = localStorage.getItem("assistent-spricht"); return v == null ? S.chef : v === "1"; } catch(e){ return S.chef; } };
+function vorlesen(){ S.fokus = 0; renderJetzt(); sprich(ueberblick()); }
+function naechster(){ const L = rangliste(); if (!L.length) return antworte([nichtsOffen()]);
+  S.fokus = (S.fokus + 1) % L.length; renderJetzt(); return antworte(punktSaetze(L[S.fokus], L.length > 1 && S.fokus === 0 ? "Wieder von vorn: " : ""), true); }
+async function fokusErledigt(){ const x = rangliste()[S.fokus]; if (!x) return antworte([nichtsOffen()]);
+  if (!x.aufgabe) return antworte(["Diesen Punkt hake ich nicht selbst ab. Er verschwindet, sobald er in der App eingetragen ist."]);
+  if (!await abhaken(x.aufgabe, true)) return; S.fokus = 0; renderJetzt(); const n = rangliste()[0];
+  antworte(n ? [satz("Erledigt: " + x.titel), ...punktSaetze(n, "Als Nächstes: ")] : [satz("Erledigt: " + x.titel), nichtsOffen()]); }
+function jetztKnoepfe(){
+  if (S.tab !== "assistent") return;
+  const L = rangliste(), x = L[S.fokus];
+  $("jKnoepfe").replaceChildren(...[
+    STIMME ? knopf(spricht ? "Stopp" : "Vorlesen", "primary", () => spricht ? sprechStopp() : vorlesen()) : null,
+    L.length > 1 ? knopf("Nächster Punkt", "", naechster) : null,
+    x && x.aufgabe ? knopf("Erledigt", "", fokusErledigt) : null,
+    x && x.ziel ? knopf("Öffnen", "", () => geheZu(x.ziel)) : null].filter(Boolean));
+}
+function renderJetzt(){
+  $("jMik").hidden = !HOEREN; $("jMikInfo").hidden = !HOEREN; $("jAutoZeile").hidden = !STIMME; $("jAuto").checked = autoAn();
+  const L = rangliste(); if (S.fokus >= L.length) S.fokus = 0;
+  const x = L[S.fokus], bereit = S.frisch.b && S.frisch.e;
+  $("jFokus").replaceChildren(...(x ? [
+    el("div", {class:"row small muted"}, el("span", {class:"pill " + (stufe(x.p) === "Dringend" ? "warn" : "cat"), text:stufe(x.p)}), S.fokus === 0 ? "Das ist jetzt dran" : "Punkt " + (S.fokus + 1) + " von " + L.length),
+    el("p", {class:"gross", text:x.titel}), x.text ? el("div", {class:"small", text:x.text}) : null].filter(Boolean)
+    : [el("p", {class:"gross", text:bereit ? nichtsOffen() : "Ich schaue nach …"})]));
+  jetztKnoepfe();
+}
+function antworte(saetze, still){ const t = saetze.filter(Boolean); $("jAntwort").hidden = !!still; $("jAntwort").textContent = still ? "" : t.join(" "); sprich(t); }
+
+const klein = t => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
+function personIn(t){ const k = " " + klein(t).replace(/[^a-z0-9]+/g, " ") + " ";
+  return S.leute.find(l => l.name && k.includes(" " + klein(l.name) + " ")) || S.leute.find(l => l.name && k.includes(" " + klein(l.name).split(" ")[0] + " ")) || null; }
+async function beantworte(frage){
+  const q = klein(frage).trim(); if (!q) return;
+  if (/\b(stopp?|ruhe|sei still|leise|danke)\b/.test(q)){ sprechStopp(); $("jAntwort").hidden = true; return; }
+  if (/medik|dosis|dosier|tablette|tropfen/.test(q)) return antworte(["Zu Medikamenten und Dosierungen sage ich nichts an. Bitte schau dafür direkt in den Medikationsplan unter Mehr."]);
+  if (S.chef && AUF){
+    if (!S.leute.length) await leuteLaden(); const l = personIn(q);
+    if (/^(neue |gib |trag |schreib |stell )?.*aufgabe.*\bfur\b/.test(q) && /neue|gib|trag|schreib|stell|:/.test(q)){
+      const i = frage.indexOf(":"); let titel = i >= 0 ? frage.slice(i + 1).trim() : "";
+      if (i < 0 && l){ const vn = l.name.split(" ").find(n => new RegExp("\\b" + klein(n) + "\\b").test(q)); if (vn){ const wo = frage.split(/\s+/), k = wo.findIndex(w => klein(w).replace(/[^a-z0-9]/g, "") === klein(vn)); titel = wo.slice(k + 1).join(" "); } }
+      if (titel) titel = titel[0].toUpperCase() + titel.slice(1);
+      antworte([l ? "Ich habe die Aufgabe für " + l.name + " vorbereitet. Bitte prüfen und auf Vergeben tippen." : "Bitte auswählen, für wen die Aufgabe ist."]);
+      return aufgabeDialog(null, {fuer:l && l.email, titel});
+    }
+    if (l && l.email !== AUF.ich){ const as = S.aufgaben.filter(a => a.fuer === l.email && !a.erledigt).sort(sortA);
+      if (/aufgabe|offen|to ?do|zu tun|noch/.test(q)) return antworte(as.length ? [l.name + " hat " + (as.length === 1 ? "eine offene Aufgabe" : as.length + " offene Aufgaben") + ".", ...as.map(a => satz(a.titel + (a.faellig ? ", " + fristText(a).toLowerCase() : "")))] : ["Für " + l.name + " ist nichts offen."]); }
+  }
+  if (/erledigt|fertig|abhaken|geschafft/.test(q)) return fokusErledigt();
+  if (/\b(offne|offnen|zeig)/.test(q)){ const x = rangliste()[S.fokus]; return x && x.ziel ? geheZu(x.ziel) : antworte(["Dazu gibt es keine eigene Seite."]); }
+  if (/dienst|schicht|arbeitet/.test(q)){ const d = /ubermorgen/.test(q) ? addTage(heuteISO(), 2) : /morgen/.test(q) ? addTage(heuteISO(), 1) : heuteISO();
+    const n = s => { const x = dienst(d, s); return SCHICHT[s] + ": " + ((x && x.wer) || "noch offen") + "."; };
+    return antworte(["Dienstplan für " + langTag(d) + ".", n("tag"), n("nacht")]); }
+  if (/knapp|material|bestand|bestell|nachbestell/.test(q)){ const k = S.eintraege.filter(e => istKnapp(e) && S.bereiche.some(b => b.id === e.b && b.gruppe === "material"));
+    return antworte(k.length ? [k.length === 1 ? "Ein Artikel ist knapp." : k.length + " Artikel sind knapp.", ...k.slice(0, 8).map(e => ((e.w && e.w.name) || "Artikel") + ", Bestand " + zahl(e.w.bestand) + ".")] : ["Von den gezählten Artikeln ist gerade nichts knapp."]); }
+  if (/wiederhol|noch ?mal|noch einmal/.test(q)){ const x = rangliste()[S.fokus]; return antworte(x ? punktSaetze(x, "") : [nichtsOffen()]); }
+  if (/weiter|nachste|danach|was noch|sonst/.test(q)) return naechster();
+  if (/wichtig|prio|zuerst|dringend|zu tun|machen|anstehen|steht an|aufgabe|to ?do|offen|uberblick|hallo|guten/.test(q)){ S.fokus = 0; renderJetzt(); return antworte(ueberblick()); }
+  antworte(["Das habe ich nicht verstanden. Frag zum Beispiel: Was ist am wichtigsten? Was kommt danach? Wer hat morgen Dienst?" + (S.chef ? " Was ist knapp? Oder: Neue Aufgabe für, und dann Name und Aufgabe." : "")]);
+}
+function fragenJetzt(){ const f = $("jFrage").value.trim(); if (!f) return toast("Bitte eine Frage eintippen."); $("jFrage").value = ""; beantworte(f); }
+$("jFragen").addEventListener("click", fragenJetzt);
+$("jFrage").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); fragenJetzt(); } });
+$("jAuto").addEventListener("change", e => { try { localStorage.setItem("assistent-spricht", e.target.checked ? "1" : "0"); } catch(x){} });
+const mikAn = an => { $("jMik").setAttribute("aria-pressed", String(an)); $("jMik").textContent = an ? "Ich höre …" : "Sprechen"; };
+$("jMik").addEventListener("click", () => {
+  if (ohr){ try { ohr.stop(); } catch(e){} return; }
+  sprechStopp();
+  const o = ohr = new HOEREN(); o.lang = "de-DE"; o.interimResults = false; o.maxAlternatives = 1;
+  o.onresult = e => { const t = e.results[0][0].transcript; $("jFrage").value = ""; ohr = null; mikAn(false); beantworte(t); };
+  o.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Das Mikrofon ist für diese Seite nicht freigegeben. Du kannst auch tippen."); else if (e.error === "no-speech") toast("Ich habe nichts gehört."); else if (e.error !== "aborted") toast("Das Zuhören hat nicht geklappt. Du kannst auch tippen."); };
+  o.onend = () => { if (ohr === o || !ohr){ ohr = null; mikAn(false); } };
+  try { o.start(); mikAn(true); } catch(e){ ohr = null; mikAn(false); toast("Das Zuhören hat nicht geklappt. Du kannst auch tippen."); }
+});
+window.addEventListener("pagehide", sprechStopp);
+
 
 /* ---------- Assistent: Diktat mit Vorschau ---------- */
 $("aSenden").addEventListener("click", async () => {
@@ -1225,6 +1453,7 @@ function dienstStart(db){
   db.collection("stempel").orderBy("datum", "desc").limit(1000).onSnapshot(s => { S.stempel = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
   db.collection("verfuegbar").limit(1000).onSnapshot(s => { S.verf = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
   db.doc("einstellungen/assistent").onSnapshot(s => { S.assi = s.exists ? {...s.data()} : {}; render(); }, () => {});
+  window.claude.use("aufgaben").then(a => { if (!a) return; AUF = a; leuteLaden().then(render); a.abo((d, e) => { if (d) S.aufgaben = d; S.aufgabenFehler = !!e; render(); }); }).catch(() => {});
   window.claude.use("sample").then(sm => { SAMPLE = sm || null; $("aDiktat").hidden = !sm; $("vUpload").hidden = !sm; }).catch(() => {});
 }
 
