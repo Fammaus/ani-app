@@ -182,6 +182,7 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
     <section class="card stack" aria-labelledby="ufoTitel">
       <div class="row between"><h2 id="ufoTitel">Neue Übergabe</h2>
         <button type="button" class="btn quiet sm" id="felderBtn">Felder anpassen</button></div>
+      <button type="button" class="btn primary" id="uGespraech" hidden>Im Gespräch ausfüllen</button>
       <div class="seg" role="group" aria-label="Richtung der Übergabe">
         <button type="button" class="nt" id="r-nt" aria-pressed="false"></button>
         <button type="button" class="tn" id="r-tn" aria-pressed="false"></button>
@@ -280,7 +281,7 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
       </div>
       <div class="info" id="jAntwort" role="status" hidden></div>
       <label class="haken" id="jAutoZeile"><input type="checkbox" id="jAuto"> Gleich sprechen, wenn ich den Assistenten öffne</label>
-      <p class="small muted" id="jMikInfo" style="margin:0" hidden>Beim Sprechen wandelt dein Browser die Sprache in Text um. Dabei kann der Ton an Google oder Apple gehen, deshalb bitte keine Namen von Patienten oder Gesundheitsdaten sagen.</p>
+      <p class="small muted" id="jMikInfo" style="margin:0" hidden>Beim Sprechen wandelt dein Browser die Sprache in Text um. Dabei kann der Ton an Google oder Apple gehen. Nenne deshalb nicht den Namen des Kindes.</p>
     </section>
     <section class="stack" id="aMeine" style="gap:8px"></section>
     <section class="stack" id="aTeam" style="gap:8px" hidden></section>
@@ -601,7 +602,7 @@ function formLeeren(){
 $("v-uebergabe").addEventListener("input", e => { if (e.target.closest(".card")){ formLesen(); draftMerken(); } });
 for (const r of ["nt","tn"]) $("r-" + r).addEventListener("click", () => { S.draft.richtung = r; baueRichtung(); draftMerken(); });
 $("u-abbrechen").addEventListener("click", formLeeren);
-$("u-speichern").addEventListener("click", async () => {
+async function uebergabeSpeichern(){
   if (!S.db) return toast("Speichern ist gerade nicht möglich.");
   formLesen();
   const w = {};
@@ -615,11 +616,12 @@ $("u-speichern").addEventListener("click", async () => {
     erstellt:alt ? alt.erstellt : new Date().toISOString(), uebernommen:alt ? (alt.uebernommen || null) : null};
   if (alt) data.geaendert = new Date().toISOString();
   const col = S.db.collection("uebergaben"), ref = alt ? col.doc(alt.id) : col.doc();
-  const btn = $("u-speichern"); btn.disabled = true;
-  try { await ref.set(data); S.offen.add(ref.id); formLeeren(); toast("Übergabe gespeichert."); }
+  const btn = $("u-speichern"); btn.disabled = true; let ok = false;
+  try { await ref.set(data); S.offen.add(ref.id); formLeeren(); toast("Übergabe gespeichert."); ok = true; }
   catch(e){ fehler(e); }
-  btn.disabled = false;
-});
+  btn.disabled = false; return ok;
+}
+$("u-speichern").addEventListener("click", uebergabeSpeichern);
 
 /* ---------- Übergabe: Felder anpassen ---------- */
 function feldZeile(f, mitTyp){
@@ -1232,13 +1234,13 @@ let sprichtNr = 0, spricht = false, ohr = null;
 function stimme(){ const v = STIMME.getVoices().filter(x => /^de/i.test(x.lang)); return v.find(x => x.localService && x.default) || v.find(x => x.localService) || v[0] || null; }
 if (STIMME) STIMME.getVoices();
 function sprechStopp(){ sprichtNr++; if (STIMME) STIMME.cancel(); if (ohr) try { ohr.abort(); } catch(e){} if (spricht){ spricht = false; jetztKnoepfe(); } }
-function sprich(saetze){
+function sprich(saetze, danach){
   if (!STIMME) return;
   STIMME.cancel(); const nr = ++sprichtNr, v = stimme(), teile = saetze.filter(Boolean);
   if (!teile.length) return;
   spricht = true; jetztKnoepfe();
   teile.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; if (v) u.voice = v;
-    const ende = () => { if (nr === sprichtNr && spricht){ spricht = false; jetztKnoepfe(); } };
+    const ende = () => { if (nr === sprichtNr && spricht){ spricht = false; jetztKnoepfe(); if (danach) danach(); } };
     if (i === teile.length - 1) u.onend = ende; u.onerror = ende; STIMME.speak(u); });
 }
 function rangliste(){
@@ -1292,6 +1294,7 @@ function personIn(t){ const k = " " + klein(t).replace(/[^a-z0-9]+/g, " ") + " "
 async function beantworte(frage){
   const q = klein(frage).trim(); if (!q) return;
   if (/\b(stopp?|ruhe|sei still|leise|danke)\b/.test(q)){ sprechStopp(); $("jAntwort").hidden = true; return; }
+  if (/ubergabe/.test(q) && /start|schreib|ausfull|eintrag|neue|mach|beginn/.test(q)){ S.tab = "uebergabe"; baueTabs(); render(); return gespraechStart(); }
   if (/medik|dosis|dosier|tablette|tropfen/.test(q)) return antworte(["Zu Medikamenten und Dosierungen sage ich nichts an. Bitte schau dafür direkt in den Medikationsplan unter Mehr."]);
   if (S.chef && AUF){
     if (!S.leute.length) await leuteLaden(); const l = personIn(q);
@@ -1332,6 +1335,123 @@ $("jMik").addEventListener("click", () => {
   try { o.start(); mikAn(true); } catch(e){ ohr = null; mikAn(false); toast("Das Zuhören hat nicht geklappt. Du kannst auch tippen."); }
 });
 window.addEventListener("pagehide", sprechStopp);
+
+/* ================= Übergabe im Gespräch: Frage für Frage, hört zu, liest am Ende alles vor ================= */
+let GS = null, LOKAL = false;
+/* Wo der Browser Deutsch auf dem Gerät erkennen kann, bleibt der Ton auf dem Gerät. */
+if (HOEREN && HOEREN.available) Promise.resolve().then(() => HOEREN.available({langs:["de-DE"], processLocally:true})).then(a => { LOKAL = a === "available"; }).catch(() => {});
+const istWort = (t, re) => re.test(klein(t).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim());
+const W = {
+  weiter:/^(weiter|nachste( frage)?|nachstes|uberspringen|nichts( weiter| besonderes)?|keine?|keine besonderheiten|nein|fertig|passt|ok|okay|das wars|das war s|das war es)$/,
+  zurueck:/^(zuruck|vorherige( frage)?|eins zuruck)$/, neu:/^(neu|noch ?mal( neu)?|noch einmal( neu)?|loschen|falsch|korrigieren|andern)$/,
+  vorlesen:/^(vorlesen|lies vor|was steht da|wiederholen|wiederhole)$/, pause:/^(pause|stopp?|warte|moment)$/,
+  ja:/^(ja|jawohl|genau|richtig|stimmt|korrekt|passt|speichern|ja speichern|ja bitte|ja genau|ja stimmt|ok|okay)$/, nein:/^(nein|falsch|nicht richtig|stimmt nicht|noch ?mal|nein danke|nicht speichern|andern)$/
+};
+function gespraechStart(){
+  if (!STIMME || !HOEREN) return toast("Dein Browser kann das Gespräch nicht. Nimm bitte die Mikrofon-Taste der Tastatur.");
+  if (!S.db) return toast("Speichern ist gerade nicht möglich.");
+  sprechStopp();
+  let ok = false; try { ok = localStorage.getItem("sprache-ok") === "1"; } catch(e){}
+  if (ok || LOKAL) return gespraechLos();
+  dialog("Übergabe im Gespräch", [
+    el("p", {style:"margin:0", text:"Ich frage dich Punkt für Punkt ab, du antwortest einfach. Nach einer kurzen Pause geht es weiter."}),
+    el("div", {class:"info", text:"Zum Datenschutz: Dein Browser wandelt den Ton in Text um. Je nach Handy läuft das über Google oder Apple. Nenne deshalb nicht den Namen des Kindes."})
+  ], [knopf("Abbrechen", "", zu), knopf("Verstanden, los geht’s", "primary", () => { try { localStorage.setItem("sprache-ok", "1"); } catch(e){} gespraechLos(); })]);
+}
+function gespraechLos(){
+  formLesen();
+  if (!S.draft.von && AUF && AUF.name) S.draft.von = AUF.name;
+  if (!S.draft.richtung) S.draft.richtung = standardRichtung();
+  const schritte = [...(S.draft.von ? [] : [{art:"von", frage:"Wer übergibt?"}]), ...(S.draft.an ? [] : [{art:"an", frage:"An wen übergibst du?"}]),
+    ...S.felder.map(f => ({art:"feld", k:f.k, frage:f.l, hilfe:f.h})), {art:"wichtig", frage:"Soll die Übergabe als wichtig markiert werden?"}, {art:"ende", frage:"Alles richtig?"}];
+  const text = el("textarea", {id:"g-text", rows:4, "aria-label":"Verstandene Antwort"});
+  GS = {i:0, schritte, nr:0, rec:null, hoert:false, text, frage:el("p", {class:"gross", style:"font:700 21px/1.25 var(--display);margin:0"}), stand:el("div", {class:"small muted"}), status:el("div", {class:"info", role:"status"}), fuss:el("div", {class:"row"})};
+  text.addEventListener("input", () => { gsHalt(); gsMerken(text.value); gsStatus("Du tippst. Mit „Weiter“ geht es zur nächsten Frage."); });
+  dialog("Übergabe im Gespräch", [GS.stand, GS.frage, text, GS.status, GS.fuss,
+    el("p", {class:"small muted", style:"margin:0", text:"Du kannst auch sagen: weiter, zurück, neu, vorlesen, Pause."})],
+    [knopf("Beenden", "", zu), knopf("Zurück", "", () => gsGehe(-1)), knopf("Weiter", "primary", () => gsGehe(1))]);
+  gsFrage([gruss(), "Wir machen die Übergabe " + (S.draft.richtung === "nt" ? "von der Nacht an den Tag." : "vom Tag an die Nacht."), "Antworte einfach. Mach eine kurze Pause, dann frage ich weiter."]);
+}
+dlg.addEventListener("close", () => { if (GS){ gsHalt(); GS = null; formFuellen(); } });
+const gsSchritt = () => GS.schritte[GS.i];
+const gsStatus = t => { if (GS) GS.status.textContent = t; };
+function gsWert(){ const s = gsSchritt(); return s.art === "feld" ? S.draft.w[s.k] || "" : s.art === "ende" ? "" : s.art === "wichtig" ? "" : S.draft[s.art] || ""; }
+function gsMerken(v){ const s = gsSchritt(); if (s.art === "feld") S.draft.w[s.k] = v; else if (s.art === "von" || s.art === "an") S.draft[s.art] = v.trim(); else return; formFuellen(); draftMerken(); }
+/* Hält Stimme und Mikrofon an und macht alle laufenden Rückrufe ungültig. */
+function gsHalt(){ if (!GS) return; GS.nr++; const r = GS.rec; GS.rec = null; GS.hoert = false; if (r) try { r.abort(); } catch(e){} sprechStopp(); gsKnopf(); }
+function gsKnopf(){
+  if (!GS) return;
+  GS.fuss.replaceChildren(...[GS.hoert ? knopf("Ich höre … Antwort beenden", "danger", () => { const f = GS.schluss; if (f) f(); }) : knopf("Antworten", "", () => { gsHalt(); gsHoeren(); }),
+    gsSchritt().art === "ende" ? knopf("Speichern", "primary", gsSpeichern) : null].filter(Boolean));
+}
+function gsSag(saetze, danach){
+  gsHalt(); const nr = GS.nr; gsStatus("Ich spreche …"); let los = false;
+  const weiter = () => { if (los || !GS || GS.nr !== nr) return; los = true; danach && danach(); };
+  sprich(saetze, weiter);
+  /* Manche Handys melden das Ende der Ansage nicht. */
+  const notfalls = () => { if (los || !GS || GS.nr !== nr) return; if (STIMME.speaking) setTimeout(notfalls, 1500); else weiter(); };
+  setTimeout(notfalls, 4000 + saetze.join(" ").length * 110);
+}
+function gsFrage(vorweg){
+  const s = gsSchritt(), alt = gsWert(), n = GS.schritte.length;
+  GS.stand.textContent = "Frage " + (GS.i + 1) + " von " + n; GS.frage.textContent = s.frage;
+  GS.text.value = alt; GS.text.hidden = s.art === "wichtig"; GS.text.readOnly = s.art === "ende"; GS.prueft = false;
+  if (s.art === "ende"){ const z = gsZusammen(); GS.text.value = z.join("\n"); gsKnopf();
+    if (!S.felder.some(f => (S.draft.w[f.k] || "").trim())) return gsSag(["Es ist noch nichts eingetragen. Sag zurück, oder beende das Gespräch."], gsHoeren);
+    return gsSag([...(vorweg || []), "Ich lese dir alles vor.", ...z, "Ist alles richtig? Sag speichern, oder zurück."], gsHoeren); }
+  gsSag([...(vorweg || []), satz(s.frage).replace("?.", "?"), alt ? satz("Bisher steht da: " + alt) + " Du kannst etwas ergänzen oder weiter sagen." : ""], gsHoeren);
+}
+function gsZusammen(){ return [satz("Von " + (S.draft.von || "unbekannt") + (S.draft.an ? " an " + S.draft.an : "")), ...S.felder.filter(f => (S.draft.w[f.k] || "").trim()).map(f => satz(f.l + ": " + S.draft.w[f.k].trim())), S.draft.wichtig ? "Als wichtig markiert." : ""].filter(Boolean); }
+function gsGehe(d){ gsHalt(); GS.i = Math.min(GS.schritte.length - 1, Math.max(0, GS.i + d)); gsFrage(); }
+/* Hört in Runden zu: Jede Pause beendet eine Runde. Bleibt die nächste Runde still, ist die Antwort fertig. */
+function gsHoeren(){
+  if (!GS) return; const nr = ++GS.nr, teile = []; let fertig = false, uhr = 0;
+  const gilt = () => GS && GS.nr === nr && !fertig;
+  const schluss = () => { if (!gilt()) return; fertig = true; clearTimeout(uhr); const r = GS.rec; GS.rec = null; GS.hoert = false; GS.schluss = null; if (r) try { r.abort(); } catch(e){} gsKnopf(); gsAntwort(teile.join(", ")); };
+  const warten = ms => { clearTimeout(uhr); uhr = setTimeout(schluss, ms); };
+  const runde = () => {
+    if (!gilt()) return;
+    const o = GS.rec = new HOEREN(); o.lang = "de-DE"; o.interimResults = true; o.maxAlternatives = 1; if (LOKAL) o.processLocally = true;
+    let gut = "", gesperrt = false;
+    o.onresult = e => { if (!gilt()) return; let t = ""; for (const r of e.results) t += r[0].transcript; const letzt = e.results[e.results.length - 1]; if (letzt.isFinal) gut = t.trim();
+      warten(6000); gsStatus("Verstanden: " + [...teile, t.trim()].join(", ")); };
+    o.onspeechstart = () => { if (gilt()) warten(20000); };
+    o.onerror = e => { if (!gilt()) return; if (e.error === "no-speech" || e.error === "aborted") return; gesperrt = true; fertig = true; clearTimeout(uhr); GS.rec = null; GS.hoert = false; gsKnopf();
+      gsStatus(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Tippe auf „Antworten“, damit ich zuhören darf. Wenn das nicht hilft, gib das Mikrofon in den Browser-Einstellungen frei." : "Das Zuhören hat nicht geklappt. Tippe auf „Antworten“ oder schreib in das Feld."); };
+    o.onend = () => { if (!gilt() || gesperrt) return; if (!gut) return teile.length ? schluss() : (GS.rec = null, setTimeout(runde, 250));
+      teile.push(gut); if (teile.length === 1 && gsBefehl(gut)) return schluss(); warten(2800); setTimeout(runde, 150); };
+    try { o.start(); } catch(e){ fertig = true; clearTimeout(uhr); GS.rec = null; GS.hoert = false; gsKnopf(); gsStatus("Tippe auf „Antworten“, damit ich zuhören kann."); }
+  };
+  GS.hoert = true; GS.schluss = schluss; gsKnopf(); gsStatus("Ich höre zu …"); warten(12000); runde();
+}
+const gsBefehl = t => Object.values(W).some(re => istWort(t, re));
+function gsAntwort(t){
+  const s = gsSchritt();
+  if (!t){ gsStatus("Ich habe nichts gehört. Tippe auf „Antworten“ oder „Weiter“."); return gsSag(["Ich habe nichts gehört. Tippe auf Antworten, wenn du so weit bist."], () => gsStatus("Pause. Tippe auf „Antworten“ oder „Weiter“.")); }
+  /* „…, weiter“ am Ende einer Antwort ist ein Befehl und gehört nicht in den Text. */
+  if (s.art === "feld") t = t.replace(/,\s*(weiter|nächste frage|fertig)\.?$/i, "");
+  if (istWort(t, W.pause)){ gsHalt(); return gsStatus("Pause. Tippe auf „Antworten“, wenn es weitergeht."); }
+  if (istWort(t, W.zurueck)) return gsGehe(-1);
+  if (istWort(t, W.vorlesen)) return gsFrage();
+  if (s.art === "ende") return istWort(t, W.ja) ? gsSpeichern() : gsSag(["Sag speichern, oder zurück, um etwas zu ändern."], gsHoeren);
+  if (s.art === "wichtig"){ const ja = istWort(t, W.ja), nein = istWort(t, W.nein) || istWort(t, W.weiter); if (!ja && !nein) return gsSag(["Bitte sag ja oder nein."], gsHoeren); S.draft.wichtig = ja; formFuellen(); draftMerken(); return gsGehe(1); }
+  if (GS.prueft){ if (istWort(t, W.ja) || istWort(t, W.weiter) && !istWort(t, W.nein)) return gsGehe(1);
+    if (istWort(t, W.nein) || istWort(t, W.neu)){ gsMerken(GS.vorher); GS.text.value = GS.vorher; GS.prueft = false; return gsSag(["Gut, sag es bitte noch einmal."], gsHoeren); }
+    return gsSag(["Stimmt das so? Ja oder nein."], gsHoeren); }
+  if (istWort(t, W.neu)){ gsMerken(""); GS.text.value = ""; return gsSag(["Gelöscht. Sag es bitte noch einmal."], gsHoeren); }
+  if (istWort(t, W.weiter)) return gsGehe(1);
+  if (s.art !== "feld"){ const q = " " + klein(t).replace(/[^a-z0-9]+/g, " ") + " ", n = teamNamen().find(n => q.includes(" " + klein(n) + " ")) || teamNamen().find(n => q.includes(" " + klein(n).split(" ")[0] + " "));
+    gsMerken(n || t); return GS.i++, gsFrage([satz(n || t)]); }
+  GS.vorher = gsWert(); t = t[0].toUpperCase() + t.slice(1); const neu = GS.vorher ? GS.vorher.trim() + "\n" + t : t; gsMerken(neu); GS.text.value = neu;
+  /* Zahlen und Medikamente werden sofort zurückgelesen, weil Hörfehler dort gefährlich sind. */
+  if (/\d/.test(t) || s.k === "medikamente"){ GS.prueft = true; return gsSag([satz("Ich habe verstanden: " + t), "Stimmt das?"], gsHoeren); }
+  GS.i++; gsFrage(["Notiert."]);
+}
+async function gsSpeichern(){ gsHalt(); formFuellen(); gsStatus("Wird gespeichert …");
+  if (await uebergabeSpeichern()){ zu(); sprich(["Die Übergabe ist gespeichert."]); } else gsSag(["Das Speichern hat nicht geklappt. Bitte schau auf den Bildschirm."]); }
+$("uGespraech").addEventListener("click", gespraechStart);
+$("uGespraech").hidden = !(STIMME && HOEREN);
+
 
 
 /* ---------- Assistent: Diktat mit Vorschau ---------- */
