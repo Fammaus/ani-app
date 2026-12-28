@@ -149,7 +149,9 @@ header .btn{min-height:38px;padding:4px 12px;font-size:15px;display:inline-flex;
 .vliste{margin:0;padding-left:20px;font-size:15px;display:flex;flex-direction:column;gap:4px}
 .jetzt{border-color:var(--accent);border-width:2px}
 .jetzt .gross{font:700 21px/1.25 var(--display);overflow-wrap:anywhere;margin:0}
-.fragz{display:grid;grid-template-columns:1fr auto auto;gap:8px}
+.fragz{display:flex;flex-wrap:wrap;gap:8px}
+.fragz input{flex:1 0 100%}
+.fragz .btn{flex:1}
 .mik[aria-pressed="true"]{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-ink)}
 .punkt input[type=checkbox]{flex:none;width:26px;height:26px;accent-color:var(--accent)}
 .punkt.weg .titel{text-decoration:line-through;color:var(--muted)}
