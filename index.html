@@ -51,9 +51,10 @@ h1{font:800 22px/1.1 var(--display);margin:0;letter-spacing:-.01em}
 main{flex:1;overflow-y:auto;min-height:0}
 main .wrap{padding-top:16px;padding-bottom:28px;display:flex;flex-direction:column;gap:16px}
 nav{background:var(--surface);border-top:1px solid var(--line)}
-nav .wrap{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding-top:6px;padding-bottom:6px}
-nav button{background:none;border:0;border-radius:10px;padding:8px 2px;min-height:52px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);font-size:12px;font-weight:700}
+nav .wrap{display:flex;gap:2px;padding-left:8px;padding-right:8px;padding-top:6px;padding-bottom:6px}
+nav button{flex:1 1 auto;background:none;border:0;border-radius:10px;padding:8px 2px;min-height:52px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);font-size:12px;font-weight:700}
 nav button svg{width:22px;height:22px}
+@media (max-width:350px){nav button{font-size:11px;padding-left:0;padding-right:0}}
 nav button[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
 h2{font:700 19px/1.2 var(--display);margin:0;text-wrap:balance}
 h3{font:700 13px/1.2 var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:10px 0 0}
@@ -210,6 +211,15 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
     <div id="liste"></div>
     <button type="button" class="btn primary" id="neuEintrag">+ Eintrag hinzufügen</button>
   </div>
+  <div class="wrap" id="v-ablauf" hidden>
+    <div class="row between">
+      <button type="button" class="btn sm" id="aZurueck" aria-label="Vorheriger Tag">‹</button>
+      <h2 id="aTitel" class="grow" style="text-align:center"></h2>
+      <button type="button" class="btn sm" id="aVor" aria-label="Nächster Tag">›</button>
+    </div>
+    <button type="button" class="btn quiet sm" id="aHeute" hidden>Zur laufenden Schicht</button>
+    <div id="aBloecke" class="stack"></div>
+  </div>
   <div class="wrap" id="v-dienst" hidden>
     <div class="chips" id="dchips" role="group" aria-label="Ansichten im Dienstplan"></div>
     <div class="row between" id="monatLeiste">
@@ -219,7 +229,6 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
     </div>
     <div id="d-plan" class="stack">
       <div class="row"><span class="small muted grow" id="pStand"></span><button type="button" class="btn sm" id="pVorschlag">Plan vorschlagen</button></div>
-      <div id="pJetzt" class="stack" style="gap:8px"></div>
       <div id="pTage" class="stack" style="gap:8px"></div>
     </div>
     <div id="d-verf" class="stack" hidden>
@@ -461,6 +470,7 @@ const ICON = {
   checklisten:'<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>',
   material:'<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   dienst:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  ablauf:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.5"/>',
   mehr:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
 };
 function icon(name){
@@ -470,7 +480,7 @@ function icon(name){
   s.innerHTML = ICON[name]; return s;
 }
 
-const TABS = [["uebergabe","Übergabe"],["dienst","Dienstplan"],["checklisten","Checklisten"],["material","Material"],["mehr","Mehr"]];
+const TABS = [["uebergabe","Übergabe"],["ablauf","Ablauf"],["dienst","Dienstplan"],["checklisten","Checklisten"],["material","Material"],["mehr","Mehr"]];
 const RICHTUNG = { nt:{kurz:"Nacht → Tag", icon:"sonne"}, tn:{kurz:"Tag → Nacht", icon:"mond"} };
 const FELDER_STANDARD = [
   {k:"allgemein",l:"Allgemeinzustand und Stimmung",h:""},
@@ -491,7 +501,7 @@ const S = {
   tab:"uebergabe", sel:{}, such:"", limit:30, offen:new Set(), ersteOffen:true,
   draft:{richtung:null, von:"", an:"", datum:"", w:{}, wichtig:false}, editId:null,
   frisch:{}, dirty:false, nurLesen:false,
-  chef:true, dienste:[], verf:[], assi:{}, monat:"", dsub:"plan", vperson:"", ich:"", haken:[], ablauf:{}, ablAuf:new Set(), ablWer:{}, ablEdit:false
+  chef:true, dienste:[], verf:[], assi:{}, monat:"", dsub:"plan", vperson:"", ich:"", haken:[], ablauf:{}, ablAuf:new Set(), ablWer:{}, ablEdit:false, ablTag:null
 };
 
 /* ---------- kleine Helfer ---------- */
@@ -815,18 +825,26 @@ function bereichDialog(b){
 }
 
 /* ---------- Rahmen ---------- */
+/* Das Team sieht den Ablauf erst, wenn er freigegeben ist */
+const tabsFuer = () => TABS.filter(([id]) => id !== "ablauf" || S.chef || S.ablauf.frei);
+let tabsStand = 0;
 function baueTabs(){
-  $("tabs").replaceChildren(...TABS.map(([id, name]) =>
+  tabsStand = tabsFuer().length;
+  $("tabs").replaceChildren(...tabsFuer().map(([id, name]) =>
     el("button", {type:"button", "aria-current":S.tab === id ? "page" : null, onclick:() => { S.tab = id; S.such = ""; $("suche").value = ""; baueTabs(); render(); $("main").scrollTo({top:0}); }}, icon(id), name)));
 }
 function render(){
   if (dlg.open){ S.dirty = true; return; }
+  if (S.tab === "ablauf" && S.frisch.a && !S.chef && !S.ablauf.frei) S.tab = "uebergabe";
+  if (tabsStand !== tabsFuer().length) baueTabs();
+  $("v-ablauf").hidden = S.tab !== "ablauf";
   $("v-uebergabe").hidden = S.tab !== "uebergabe"; $("v-liste").hidden = !["checklisten","material","mehr"].includes(S.tab);
   $("v-dienst").hidden = S.tab !== "dienst"; $("v-assistent").hidden = S.tab !== "assistent";
   const team = S.eintraege.filter(e => e.b === "team").sort(nachOrder).map(e => e.w && e.w.name).filter(Boolean);
   $("teamListe").replaceChildren(...team.map(n => el("option", {value:n})));
   $("felderBtn").hidden = !S.chef;
   if (S.tab === "uebergabe"){ baueFelder(); renderVerlauf(); }
+  else if (S.tab === "ablauf") renderAblauf();
   else if (S.tab === "dienst") renderDienst();
   else if (S.tab === "assistent") renderAssistent();
   else renderListe();
@@ -930,13 +948,13 @@ function ablPanel(iso, s){
       el("button", {type:"button", class:"btn sm", text:S.ablEdit ? "Fertig" : "Punkte bearbeiten", onclick:() => { S.ablEdit = !S.ablEdit; render(); }}),
       el("button", {type:"button", class:"btn sm", text:"Punkt hinzufügen", onclick:() => ablDialog(s, null)})) : null);
 }
-function ablBlock(iso, s, mitTag){
-  const k = (mitTag ? "j_" : "") + iso + "_" + s, st = ablStand(iso, s), x = dienst(iso, s), auf = S.ablAuf.has(k);
+function ablBlock(iso, s){
+  const k = iso + "_" + s, st = ablStand(iso, s), x = dienst(iso, s), auf = S.ablAuf.has(k);
   if (!S.frisch.a || (S.ablauf.ab && iso < S.ablauf.ab)) return null;
   if (!S.chef && (!S.ablauf.frei || !st.alle)) return null;
   const d = el("details", {class:"ub", open:auf},
     el("summary", {}, el("span", {class:"pill " + (s === "tag" ? "nt" : "tn"), text:s === "tag" ? "Tag" : "Nacht"}),
-      el("span", {class:"wer", text:mitTag ? "Ablauf " + fmtTag(iso) + (x && x.wer ? " · " + x.wer : "") : "Ablauf"}),
+      el("span", {class:"wer", text:x && x.wer ? x.wer : "nicht besetzt"}),
       el("span", {class:"small muted", text:st.ok + " von " + st.alle}),
       st.spaet ? el("span", {class:"pill warn", text:st.spaet + " überfällig"}) : null),
     auf ? el("div", {class:"body"}, ablPanel(iso, s)) : null);
@@ -945,13 +963,25 @@ function ablBlock(iso, s, mitTag){
 }
 /* Die Schicht, die gerade läuft: bis 8 Uhr die Nacht vom Vortag, bis 20 Uhr der Tag, danach die neue Nacht. */
 function ablJetzt(){ const h = new Date().getHours(), t = heuteISO(); return h < 8 ? [addTage(t, -1), "nacht"] : h < 20 ? [t, "tag"] : [t, "nacht"]; }
-function renderAblaufJetzt(){
-  const [iso, s] = ablJetzt();
+let ablZuletzt = "";
+function renderAblauf(){
+  const [jIso, jS] = ablJetzt(), iso = S.ablTag || jIso, jk = jIso + "_" + jS;
+  if (ablZuletzt !== jk){ ablZuletzt = jk; S.ablAuf.add(jk); } /* die laufende Schicht ist aufgeklappt */
+  $("aTitel").textContent = fmtTag(iso) + (iso === heuteISO() ? " · heute" : "");
+  $("aZurueck").disabled = !!(S.ablauf.ab && iso <= S.ablauf.ab); $("aHeute").hidden = iso === jIso;
   const schalter = (feld, text) => el("label", {class:"row small"}, el("input", {type:"checkbox", checked:!!S.ablauf[feld], style:"width:22px;height:22px", onchange:ev => ablSpeichern({[feld]:ev.target.checked})}), text);
-  $("pJetzt").replaceChildren(...[ablBlock(iso, s, true),
-    S.chef && S.frisch.a ? schalter("frei", "Ablauf für das Pflegeteam sichtbar") : null,
-    S.chef && S.frisch.a ? schalter("erinnern", "Nachricht auf mein Handy, wenn etwas überfällig ist") : null].filter(Boolean));
+  $("aBloecke").replaceChildren(...(S.frisch.a ? [ablBlock(iso, "tag"), ablBlock(iso, "nacht"),
+    S.chef ? schalter("frei", "Ablauf für das Pflegeteam sichtbar") : null,
+    S.chef ? schalter("erinnern", "Nachricht auf mein Handy, wenn etwas überfällig ist") : null].filter(Boolean) : [el("div", {class:"leer", text:"Ablauf wird geladen …"})]));
 }
+function ablGehe(n){
+  const iso = addTage(S.ablTag || ablJetzt()[0], n); S.ablTag = iso === ablJetzt()[0] ? null : iso;
+  if (iso.slice(0, 7) < S.monat && iso.slice(0, 7) < heuteISO().slice(0, 7)){ S.monat = iso.slice(0, 7); aboDienste(); }
+  render();
+}
+$("aZurueck").addEventListener("click", () => ablGehe(-1));
+$("aVor").addEventListener("click", () => ablGehe(1));
+$("aHeute").addEventListener("click", () => { S.ablTag = null; render(); });
 function ablSpeichern(teil){ return schreiben("ablauf", () => { const r = S.db.doc("einstellungen/ablauf"); return S.ablauf.punkte ? r.update(teil) : r.set({punkte:[], ...teil}); }); }
 function ablDialog(s, p){
   const alle = S.ablauf.punkte || [], andere = alle.filter(x => x.s === s && (!p || x.id !== p.id));
@@ -977,7 +1007,7 @@ function ablDialog(s, p){
       zu(); await ablSpeichern({punkte:[...rest.slice(0, i), neu, ...rest.slice(i)]});
     })]);
 }
-setInterval(() => { if (S.tab === "dienst" && S.dsub === "plan" && !dlg.open && !(document.activeElement && document.activeElement.matches("input[type=text]"))) render(); }, 60000);
+setInterval(() => { if (S.tab === "ablauf" && !dlg.open && !(document.activeElement && document.activeElement.matches("input[type=text]"))) render(); }, 60000);
 
 /* ---------- Plan ---------- */
 const DSUB = [["plan","Plan"],["verf","Verfügbarkeiten"],["tausch","Dienst abgeben"],["stempel","Stempeln"]];
@@ -1006,10 +1036,9 @@ function renderPlan(heute){
       el("div", {class:"slots"}, slotKnopf(iso, "tag"),
         el("div", {class:"slot fam"}, el("span", {class:"z", text:"Familie " + ZEIT.fv + "–" + ZEIT.fb}), el("span", {class:"n", text:FAMILIE})),
         slotKnopf(iso, "nacht")),
-      ablBlock(iso, "tag"), ablBlock(iso, "nacht"),
       p.w.map(t => el("div", {class:"warnz", text:t}))); });
   $("pStand").textContent = S.frisch.d ? (offen ? offen + " von " + tage.length * 2 + " Schichten offen" : "Alle Schichten besetzt") + (hinw ? " · " + hinw + (hinw === 1 ? " Hinweis" : " Hinweise") + " zu den Zeiten" : "") : "Dienstplan wird geladen …";
-  $("pTage").replaceChildren(...karten); renderAblaufJetzt();
+  $("pTage").replaceChildren(...karten);
 }
 function dienstDialog(iso, s){
   const x = dienst(iso, s), z = zeiten(x, s);
