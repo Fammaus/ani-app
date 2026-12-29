@@ -2,6 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<meta name="fassung" content="5e51edfee1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ani-App</title>
 <meta name="claude:search" content="Übergabe-App für ein Pflegeteam: Schichtübergaben zwischen Nachtdienst und Tagdienst schreiben, lesen und als übernommen bestätigen. Dazu Checklisten zum Abhaken, Materiallisten mit Bestand und Bestellmenge, Medikationsplan, Team und Lieferanten. Ein Dienstplan mit Tagdienst, Familienzeit und Nachtdienst prüft die Zeiten, schlägt aus Verfügbarkeiten einen Plan vor und lässt Dienste abgeben und übernehmen; ein Assistent zeigt, was noch fehlt. Alle Bereiche, Felder und Einträge lassen sich in der App ergänzen und ändern.">
@@ -317,6 +318,15 @@ input[type=email],input[type=password]{width:100%;border:1.5px solid var(--line)
 /* Verbindung zu Supabase: ersetzt in dieser Fassung die Datenablage von Claude. */
 (() => {
 "use strict";
+/* Zeigt der Browser noch eine zwischengespeicherte alte Fassung, einmal die neue laden */
+(async () => {
+  try {
+    const ich = document.querySelector("meta[name=fassung]").content;
+    const t = await (await fetch(location.pathname + "?neu=" + Date.now(), { cache: "no-store" })).text();
+    const m = t.match(/name="fassung" content="(\w+)"/);
+    if (m && m[1] !== ich && sessionStorage.getItem("fassung") !== m[1]){ sessionStorage.setItem("fassung", m[1]); location.replace(location.pathname + "?v=" + m[1] + location.hash); }
+  } catch (e) {}
+})();
 const PROJEKT = "https://apqshlffswcwtbolmmqi.supabase.co", SCHLUESSEL = "sb_publishable_alVCorZp6amHbCuzkN3SDA_laA6-fAq";
 const g = id => document.getElementById(id);
 const zeige = (text, form, abmelden) => { g("login").hidden = false; g("lNeu").hidden = true; g("lText").style.color = ""; g("lText").textContent = text; g("lForm").hidden = !form; g("lAbmelden").hidden = !abmelden; };
