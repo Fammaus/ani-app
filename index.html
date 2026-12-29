@@ -219,6 +219,7 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
     </div>
     <div id="d-plan" class="stack">
       <div class="row"><span class="small muted grow" id="pStand"></span><button type="button" class="btn sm" id="pVorschlag">Plan vorschlagen</button></div>
+      <div id="pJetzt" class="stack" style="gap:8px"></div>
       <div id="pTage" class="stack" style="gap:8px"></div>
     </div>
     <div id="d-verf" class="stack" hidden>
@@ -312,9 +313,17 @@ const kopie = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 const istObj = v => v && typeof v === "object" && !Array.isArray(v);
 const mische = (a, b) => { const o = istObj(a) ? {...a} : {}; for (const k of Object.keys(b)) o[k] = istObj(b[k]) ? mische(o[k], b[k]) : b[k]; return o; };
 const snap = (id, d) => ({ id, exists: d !== undefined, data: () => kopie(d), metadata: { fromCache: false } });
+async function alleZeilen(col){ /* Supabase liefert höchstens 1000 Zeilen auf einmal */
+  let out = [];
+  for (let ab = 0; ; ab += 1000){
+    const { data, error } = await sb.from("docs").select("id,data").eq("col", col).order("id").range(ab, ab + 999);
+    if (error) return { data: null, error };
+    out = out.concat(data); if (data.length < 1000) return { data: out, error: null };
+  }
+}
 function holen(col, neu){
   if (neu) geholt.delete(col);
-  if (!geholt.has(col)) geholt.set(col, sb.from("docs").select("id,data").eq("col", col).limit(5000).then(({ data, error }) => {
+  if (!geholt.has(col)) geholt.set(col, alleZeilen(col).then(({ data, error }) => {
     if (error){ geholt.delete(col); throw error; }
     const m = new Map(); for (const r of data) m.set(r.id, r.data); lager.set(col, m);
   }));
@@ -482,7 +491,7 @@ const S = {
   tab:"uebergabe", sel:{}, such:"", limit:30, offen:new Set(), ersteOffen:true,
   draft:{richtung:null, von:"", an:"", datum:"", w:{}, wichtig:false}, editId:null,
   frisch:{}, dirty:false, nurLesen:false,
-  chef:true, dienste:[], verf:[], assi:{}, monat:"", dsub:"plan", vperson:"", ich:""
+  chef:true, dienste:[], verf:[], assi:{}, monat:"", dsub:"plan", vperson:"", ich:"", haken:[], ablauf:{}, ablAuf:new Set(), ablWer:{}, ablEdit:false
 };
 
 /* ---------- kleine Helfer ---------- */
@@ -829,7 +838,7 @@ function render(){
 const ZEIT = {tv:"08:00", tb:"16:00", fv:"16:00", fb:"20:00", nv:"20:00", nb:"08:00"};
 const FAMILIE = "Jenny";
 const SCHICHT = {tag:"Tagdienst", nacht:"Nachtdienst"};
-let SAMPLE = null, unsubD = null, dAb = "";
+let SAMPLE = null, unsubD = null, unsubH = null, dAb = "";
 const isoVon = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
 const addTage = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoVon(d); };
 const addMonat = (m, n) => { const d = new Date(m + "-15T12:00:00"); d.setMonth(d.getMonth() + n); return isoVon(d).slice(0, 7); };
@@ -863,6 +872,113 @@ function pruefe(iso){
   return {offen, w};
 }
 
+/* ---------- Ablauf der Schichten: Punkte zum Abhaken mit Uhrzeit ---------- */
+const WTAG = ["So","Mo","Di","Mi","Do","Fr","Sa"];
+const KULANZ = 15 * 60000; /* erst 15 Minuten nach der Uhrzeit gilt ein Punkt als überfällig */
+const hakenDoc = (iso, s) => S.haken.find(h => h.id === iso + "_" + s) || null;
+function ablPunkte(iso, s){
+  const wt = new Date(iso + "T12:00:00").getDay(), h = hakenDoc(iso, s), kiga = !!(h && h.kiga);
+  return ((S.ablauf && S.ablauf.punkte) || []).filter(p => p.s === s && (!(p.tage || []).length || p.tage.includes(wt)) && (!p.nurKiga || kiga));
+}
+/* Bis wann: eigene Uhrzeit, sonst Ende der Schicht. Nachts zählen Zeiten vor 12 Uhr zum nächsten Morgen. */
+function ablBis(p, iso, s, kiga){
+  const t = (kiga && p.bisKiga) || p.bis || (s === "tag" ? ZEIT.tb : ZEIT.nb);
+  return new Date((s === "nacht" && t < "12:00" ? addTage(iso, 1) : iso) + "T" + t + ":00");
+}
+function ablStand(iso, s){
+  const h = hakenDoc(iso, s), jetzt = new Date(), ps = ablPunkte(iso, s);
+  let ok = 0, spaet = 0;
+  for (const p of ps){ const e = h && h.p && h.p[p.id]; if (e && !e.grund) ok++; else if (!e && +ablBis(p, iso, s, h && h.kiga) + KULANZ < +jetzt) spaet++; }
+  return {alle:ps.length, ok, spaet};
+}
+function ablSetzen(iso, s, teil){
+  const id = iso + "_" + s;
+  return schreiben("h" + id, () => { const r = S.db.doc("haken/" + id); return hakenDoc(iso, s) ? r.update(teil) : r.set({datum:iso, schicht:s, p:{}, ...teil}); });
+}
+function ablWer(iso, s){ const x = dienst(iso, s), k = iso + "_" + s; return (S.ablWer[k] != null ? S.ablWer[k] : (x && x.wer) || S.ich || "").trim(); }
+function ablHaken(iso, s, p, an, grund){
+  const wer = ablWer(iso, s);
+  if (an && !wer){ toast("Bitte zuerst den Namen eintragen."); render(); return; }
+  ablSetzen(iso, s, {p:{[p.id]:an ? {wer, um:new Date().toISOString(), grund:grund || null} : null}});
+}
+function ablGrund(iso, s, p){
+  const g = el("input", {type:"text", id:"abl-grund", placeholder:"z. B. Ani hat geschlafen"});
+  dialog("Nicht erledigt", [el("p", {style:"margin:0", text:p.name}), el("label", {class:"f"}, "Warum?", g)],
+    [knopf("Abbrechen", "", zu), knopf("Speichern", "primary", () => { const t = g.value.trim(); if (!t) return toast("Bitte einen kurzen Grund eintragen."); zu(); ablHaken(iso, s, p, true, t); })]);
+}
+function ablPanel(iso, s){
+  const h = hakenDoc(iso, s), kiga = !!(h && h.kiga), jetzt = new Date(), zuFrueh = iso > heuteISO(), k = iso + "_" + s;
+  const wer = el("input", {type:"text", list:"teamListe", autocomplete:"off", value:ablWer(iso, s), oninput:e => { S.ablWer[k] = e.target.value; }});
+  const zeilen = ablPunkte(iso, s).map(p => {
+    const e = h && h.p && h.p[p.id], ok = !!(e && !e.grund), spaet = !e && +ablBis(p, iso, s, kiga) + KULANZ < +jetzt;
+    const zeit = kiga && p.zKiga ? p.zKiga : p.z;
+    return el("li", {class:(ok ? "done" : "") + (spaet ? " knapp" : "")},
+      el("label", {class:"chk"}, el("input", {type:"checkbox", checked:ok, disabled:zuFrueh, "aria-label":p.name + " abhaken", onchange:ev => ablHaken(iso, s, p, ev.target.checked)})),
+      el("div", {class:"eintrag"},
+        zeit ? el("span", {class:"small muted", text:zeit}) : null,
+        el("span", {class:"titel", text:p.name}),
+        ok ? el("span", {class:"small muted", text:e.wer + ", " + fmtZeit(e.um)}) : null,
+        e && e.grund ? el("span", {class:"warnz", text:"Nicht erledigt: " + e.grund + " (" + e.wer + ", " + fmtZeit(e.um) + ")"}) : null,
+        spaet && !e ? el("div", {class:"row"}, el("span", {class:"warnz", text:"überfällig"}), el("button", {type:"button", class:"btn sm", text:"Grund eintragen", onclick:() => ablGrund(iso, s, p)})) : null),
+      S.chef && S.ablEdit ? el("button", {type:"button", class:"btn quiet sm", text:"Ändern", onclick:() => ablDialog(s, p)}) : null);
+  });
+  return el("div", {class:"stack"},
+    zuFrueh ? el("p", {class:"small muted", style:"margin:0", text:"Abhaken geht erst am Tag der Schicht."}) : el("label", {class:"f"}, "Abgehakt von", wer),
+    s === "tag" ? el("label", {class:"row", style:"font-weight:700"}, el("input", {type:"checkbox", checked:kiga, style:"width:24px;height:24px", onchange:ev => ablSetzen(iso, s, {kiga:ev.target.checked})}), "Heute ist Kindergartentag") : null,
+    zeilen.length ? el("ul", {class:"liste"}, zeilen) : el("div", {class:"leer", text:"Noch keine Punkte."}),
+    S.chef ? el("div", {class:"row"},
+      el("button", {type:"button", class:"btn sm", text:S.ablEdit ? "Fertig" : "Punkte bearbeiten", onclick:() => { S.ablEdit = !S.ablEdit; render(); }}),
+      el("button", {type:"button", class:"btn sm", text:"Punkt hinzufügen", onclick:() => ablDialog(s, null)})) : null);
+}
+function ablBlock(iso, s, mitTag){
+  const k = (mitTag ? "j_" : "") + iso + "_" + s, st = ablStand(iso, s), x = dienst(iso, s), auf = S.ablAuf.has(k);
+  if (!S.frisch.a || (S.ablauf.ab && iso < S.ablauf.ab)) return null;
+  if (!S.chef && (!S.ablauf.frei || !st.alle)) return null;
+  const d = el("details", {class:"ub", open:auf},
+    el("summary", {}, el("span", {class:"pill " + (s === "tag" ? "nt" : "tn"), text:s === "tag" ? "Tag" : "Nacht"}),
+      el("span", {class:"wer", text:mitTag ? "Ablauf " + fmtTag(iso) + (x && x.wer ? " · " + x.wer : "") : "Ablauf"}),
+      el("span", {class:"small muted", text:st.ok + " von " + st.alle}),
+      st.spaet ? el("span", {class:"pill warn", text:st.spaet + " überfällig"}) : null),
+    auf ? el("div", {class:"body"}, ablPanel(iso, s)) : null);
+  d.addEventListener("toggle", () => { if (d.open === S.ablAuf.has(k)) return; d.open ? S.ablAuf.add(k) : S.ablAuf.delete(k); render(); });
+  return d;
+}
+/* Die Schicht, die gerade läuft: bis 8 Uhr die Nacht vom Vortag, bis 20 Uhr der Tag, danach die neue Nacht. */
+function ablJetzt(){ const h = new Date().getHours(), t = heuteISO(); return h < 8 ? [addTage(t, -1), "nacht"] : h < 20 ? [t, "tag"] : [t, "nacht"]; }
+function renderAblaufJetzt(){
+  const [iso, s] = ablJetzt();
+  const schalter = (feld, text) => el("label", {class:"row small"}, el("input", {type:"checkbox", checked:!!S.ablauf[feld], style:"width:22px;height:22px", onchange:ev => ablSpeichern({[feld]:ev.target.checked})}), text);
+  $("pJetzt").replaceChildren(...[ablBlock(iso, s, true),
+    S.chef && S.frisch.a ? schalter("frei", "Ablauf für das Pflegeteam sichtbar") : null,
+    S.chef && S.frisch.a ? schalter("erinnern", "Nachricht auf mein Handy, wenn etwas überfällig ist") : null].filter(Boolean));
+}
+function ablSpeichern(teil){ return schreiben("ablauf", () => { const r = S.db.doc("einstellungen/ablauf"); return S.ablauf.punkte ? r.update(teil) : r.set({punkte:[], ...teil}); }); }
+function ablDialog(s, p){
+  const alle = S.ablauf.punkte || [], andere = alle.filter(x => x.s === s && (!p || x.id !== p.id));
+  const vor = p ? alle.filter(x => x.s === s) : null, vi = p ? vor.findIndex(x => x.id === p.id) : -1;
+  const name = el("textarea", {id:"abl-name", rows:"2", value:p ? p.name : ""}), z = el("input", {type:"text", id:"abl-z", value:p ? p.z || "" : "", placeholder:"z. B. 10:00 Uhr oder Danach"});
+  const bis = el("input", {type:"time", id:"abl-bis", value:p ? p.bis || "" : ""});
+  const nach = el("select", {id:"abl-nach"}, el("option", {value:"", text:"ganz am Anfang"}), andere.map(x => el("option", {value:x.id, text:"nach: " + (x.z ? x.z + " " : "") + x.name.slice(0, 50)})));
+  nach.value = p ? (vi > 0 ? vor[vi - 1].id : "") : (andere.length ? andere[andere.length - 1].id : "");
+  const tage = [1,2,3,4,5,6,0].map(n => [n, el("input", {type:"checkbox", checked:!!(p && (p.tage || []).includes(n)), style:"width:22px;height:22px"})]);
+  const kg = s === "tag" ? el("input", {type:"checkbox", checked:!!(p && p.nurKiga), style:"width:22px;height:22px"}) : null;
+  dialog(p ? "Punkt ändern" : "Neuer Punkt (" + SCHICHT[s] + ")", [
+    el("label", {class:"f"}, "Aufgabe", name),
+    el("label", {class:"f"}, "Was steht als Zeit davor?", z),
+    el("label", {class:"f"}, "Erledigt bis", el("span", {class:"h", text:"Leer heißt: bis zum Ende der Schicht."}), bis),
+    el("label", {class:"f"}, "Reihenfolge", nach),
+    el("div", {class:"f"}, el("div", {class:"small", style:"font-weight:700", text:"Nur an diesen Tagen (keiner angehakt = jeden Tag)"}), el("div", {class:"row"}, tage.map(([n, c]) => el("label", {class:"row", style:"gap:4px"}, c, WTAG[n])))),
+    kg ? el("label", {class:"row"}, kg, "Nur an Kindergartentagen") : null
+  ], [p ? knopf("Löschen", "danger", async () => { zu(); await ablSpeichern({punkte:alle.filter(x => x.id !== p.id)}); }) : null, knopf("Abbrechen", "", zu),
+    knopf("Speichern", "primary", async () => {
+      const n = name.value.trim(); if (!n) return toast("Bitte die Aufgabe eintragen.");
+      const neu = {...(p || {}), id:p ? p.id : "p" + Date.now().toString(36), s, name:n, z:z.value.trim(), bis:bis.value || null, tage:tage.filter(([, c]) => c.checked).map(([d]) => d), nurKiga:!!(kg && kg.checked)};
+      const rest = alle.filter(x => x.id !== neu.id), i = nach.value ? rest.findIndex(x => x.id === nach.value) + 1 : 0;
+      zu(); await ablSpeichern({punkte:[...rest.slice(0, i), neu, ...rest.slice(i)]});
+    })]);
+}
+setInterval(() => { if (S.tab === "dienst" && S.dsub === "plan" && !dlg.open && !(document.activeElement && document.activeElement.matches("input[type=text]"))) render(); }, 60000);
+
 /* ---------- Plan ---------- */
 const DSUB = [["plan","Plan"],["verf","Verfügbarkeiten"],["tausch","Dienst abgeben"],["stempel","Stempeln"]];
 function renderDienst(){
@@ -890,9 +1006,10 @@ function renderPlan(heute){
       el("div", {class:"slots"}, slotKnopf(iso, "tag"),
         el("div", {class:"slot fam"}, el("span", {class:"z", text:"Familie " + ZEIT.fv + "–" + ZEIT.fb}), el("span", {class:"n", text:FAMILIE})),
         slotKnopf(iso, "nacht")),
+      ablBlock(iso, "tag"), ablBlock(iso, "nacht"),
       p.w.map(t => el("div", {class:"warnz", text:t}))); });
   $("pStand").textContent = S.frisch.d ? (offen ? offen + " von " + tage.length * 2 + " Schichten offen" : "Alle Schichten besetzt") + (hinw ? " · " + hinw + (hinw === 1 ? " Hinweis" : " Hinweise") + " zu den Zeiten" : "") : "Dienstplan wird geladen …";
-  $("pTage").replaceChildren(...karten);
+  $("pTage").replaceChildren(...karten); renderAblaufJetzt();
 }
 function dienstDialog(iso, s){
   const x = dienst(iso, s), z = zeiten(x, s);
@@ -1224,13 +1341,15 @@ function aboDienste(){
   if (!S.db) return;
   const jetzt = heuteISO().slice(0, 7), ab = addTage((S.monat < jetzt ? S.monat : jetzt) + "-01", -1);
   if (ab === dAb) return;
-  dAb = ab; if (unsubD) unsubD();
+  dAb = ab; if (unsubD) unsubD(); if (unsubH) unsubH();
+  unsubH = S.db.collection("haken").where("datum", ">=", ab).limit(1000).onSnapshot(s => { S.haken = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
   unsubD = S.db.collection("dienste").where("datum", ">=", ab).limit(1000).onSnapshot(s => { S.dienste = s.docs.map(d => ({id:d.id, ...d.data()})); S.frisch.d = true; render(); }, subFehler);
 }
 function dienstStart(db){
   aboDienste();
   db.collection("stempel").orderBy("datum", "desc").limit(1000).onSnapshot(s => { S.stempel = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
   db.collection("verfuegbar").limit(1000).onSnapshot(s => { S.verf = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
+  db.doc("einstellungen/ablauf").onSnapshot(s => { S.ablauf = s.exists ? {...s.data()} : {}; S.frisch.a = true; render(); }, () => {});
   db.doc("einstellungen/assistent").onSnapshot(s => { S.assi = s.exists ? {...s.data()} : {}; render(); }, () => {});
   window.claude.use("sample").then(sm => { SAMPLE = sm || null; $("aDiktat").hidden = !sm; $("vUpload").hidden = !sm; }).catch(() => {});
 }
