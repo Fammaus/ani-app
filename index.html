@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="fassung" content="5e51edfee1">
+<meta name="fassung" content="a4b6a0ef47">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ani-App</title>
 <meta name="claude:search" content="Übergabe-App für ein Pflegeteam: Schichtübergaben zwischen Nachtdienst und Tagdienst schreiben, lesen und als übernommen bestätigen. Dazu Checklisten zum Abhaken, Materiallisten mit Bestand und Bestellmenge, Medikationsplan, Team und Lieferanten. Ein Dienstplan mit Tagdienst, Familienzeit und Nachtdienst prüft die Zeiten, schlägt aus Verfügbarkeiten einen Plan vor und lässt Dienste abgeben und übernehmen; ein Assistent zeigt, was noch fehlt. Alle Bereiche, Felder und Einträge lassen sich in der App ergänzen und ändern.">
@@ -160,6 +160,50 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
 .feldzeile button{height:46px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);font-weight:700}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:700;font-size:15px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
+/* ---------- Sprechender Assistent: Sonne am Tag, Mond in der Nacht ---------- */
+#as{--sky:#ffd46b;--sky2:#ffe9ae;--hill:#0d6b6b;--hill2:#23807a;--ink:#13272b;--soft:#4d4320;--fig:#f79a1f;--figd:#e07f0c;--ray:#ffb63d;--surface:#fff;--text:#13272b;--muted:#566b6f;--line:#d3dddb;--accent:#0d6b6b;--accent-ink:#fff;--warn-ink:#a12719;color-scheme:light;
+  position:fixed;inset:0;z-index:20;overflow-y:auto;background:var(--hill);color:#fff;display:grid;grid-template-rows:max-content minmax(max-content,1fr)}
+#as.nacht{--sky:#1c2360;--sky2:#39439a;--hill:#0b3b40;--hill2:#14595c;--ink:#fff;--soft:#d3d8ff;--fig:#f3edd2;--figd:#d6cda6;--ray:#5a66c4;--surface:#16262a;--text:#e9f1f0;--muted:#a5b8ba;--line:#3a5257;--accent:#ffd46b;--accent-ink:#2f2300;--warn-ink:#ffb5a9;color-scheme:dark}
+#as-buehne{position:relative;overflow:hidden;background:linear-gradient(var(--sky),var(--sky2));color:var(--ink);padding:max(8px,env(safe-area-inset-top,0px)) 12px 78px;text-align:center}
+#as-chips:empty{display:none}#as-kopf{display:flex;justify-content:space-between;gap:4px;position:relative;z-index:2}
+#as-kopf button{border:0;background:none;min-height:44px;padding:0 8px;font-weight:700;border-radius:10px;font-size:16px}
+#as-figur{border:0;background:none;padding:0;display:block;margin:0 auto;width:min(44vw,24vh,210px);position:relative;z-index:2;border-radius:50%}
+.as-f{display:block;width:100%;overflow:visible}
+.as-strahlen,.as-schein{transform-origin:150px 150px}.as-mond{display:none}.nacht .as-mond{display:block}.nacht .as-strahlen{display:none}
+.as-lid,.as-mund{transform-box:fill-box;transform-origin:center}.as-augen{transition:transform .3s}
+#as-huegel{position:absolute;left:0;bottom:-3px;width:100%;height:66px;pointer-events:none}
+#as-satz{font:800 clamp(21px,5.6vw,32px)/1.15 var(--display);margin:6px auto 4px;max-width:24ch;text-wrap:balance;position:relative;z-index:2;overflow-wrap:anywhere}
+#as-lage{margin:0;color:var(--soft);font-weight:700;font-size:15px;position:relative;z-index:2}
+#as-unten{background:var(--hill);margin-top:-1px;position:relative;padding:0 16px calc(12px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column}
+#as-inhalt{width:100%;max-width:620px;margin:0 auto;flex:1;display:flex;flex-direction:column;gap:12px}
+#as-gesagt{margin:0;align-self:flex-end;background:var(--hill2);border-radius:18px 18px 4px 18px;padding:8px 14px;max-width:88%;overflow-wrap:anywhere}
+#as-chips{display:grid;gap:8px}
+#as-chips button{border:0;background:var(--hill2);color:#fff;border-radius:14px;padding:10px 16px;min-height:48px;text-align:left;font-weight:700}
+#as-karte{background:var(--surface);color:var(--text);border-radius:18px;padding:16px;display:grid;gap:12px}
+#as-karte>*{min-width:0}#as-karte h2{overflow-wrap:anywhere}#as-karte p{margin:0}
+#as-karte textarea,#as-karte input{background:var(--surface);color:var(--text)}
+#as-karte .btn{background:var(--surface)}#as-karte .btn.primary{background:var(--accent)}#as-karte .btn.quiet{background:none}
+.as-kn{display:flex;gap:8px;flex-wrap:wrap}.as-kn .btn{flex:1 1 128px;min-height:50px}
+.as-liste{list-style:none;margin:0;padding:0;max-height:38vh;overflow-y:auto}
+.as-liste li{padding:8px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}.as-liste li:first-child{border:0}
+.as-liste b{flex:none;max-width:45%;text-align:right}
+.as-balken{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.as-balken i{display:block;height:100%;background:var(--accent)}
+#as-form{display:flex;gap:8px;margin-top:auto;padding-top:4px}
+#as-form input{flex:1;min-width:0;min-height:54px;border-radius:27px;border:0;padding:0 20px;background:var(--surface);color:var(--text)}
+#as-form button{flex:none;width:54px;height:54px;border-radius:50%;border:0;background:#ffd46b;color:#2f2300;display:grid;place-items:center}
+#as-form svg{width:26px}#as-mik[aria-pressed=true]{background:#fff}
+#as-fuss{margin:0;font-size:13px;line-height:1.35;text-align:center;color:#e3f1ef}
+#assiBtn .as-f{width:26px;height:26px;display:inline-block}#assiBtn{--fig:#f79a1f;--figd:#e07f0c;--ray:#ffb63d}#assiBtn.nacht{--fig:#f3edd2;--figd:#c9bf92;--ray:#5a66c4}
+#toast{z-index:30}
+.as-lid{animation:as-blinzeln 5s infinite}
+#as[data-z=bereit] .as-strahlen{animation:as-dreh 60s linear infinite}
+#as[data-z=hoert] .as-strahlen,#as[data-z=hoert] .as-schein{animation:as-puls .9s ease-in-out infinite alternate}
+#as[data-z=spricht] .as-mund{animation:as-reden .26s ease-in-out infinite alternate}
+#as[data-z=hoert] .as-augen{transform:translateY(-6px)}
+@keyframes as-dreh{to{transform:rotate(360deg)}}@keyframes as-puls{from{transform:scale(.94)}to{transform:scale(1.1)}}
+@keyframes as-blinzeln{0%,95%,100%{transform:scaleY(1)}97.5%{transform:scaleY(.08)}}@keyframes as-reden{from{transform:scaleY(.5)}to{transform:scaleY(1.5)}}
+@media (min-width:900px){#as{grid-template:1fr/1fr 1fr}#as-buehne{display:flex;flex-direction:column}#as-figur{width:min(30vw,320px);margin-top:auto}#as-lage{margin-bottom:auto}#as-unten{padding:32px 40px}#as-inhalt{justify-content:center}#as-form{margin-top:0}}
+@media (prefers-reduced-motion: reduce){#as *,#assiBtn *{animation:none !important}}
 [hidden]{display:none !important}
 @media (prefers-reduced-motion: reduce){*{transition:none !important}}
 </style>
@@ -269,7 +313,7 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
   </div>
 
   <div class="wrap" id="v-assistent" hidden>
-    <div class="row between"><h2>Assistent</h2><span class="small muted" id="aStand"></span></div>
+    <div class="row between"><h2>Offene Aufgaben und Zugänge</h2><span class="small muted" id="aStand"></span></div>
     <section class="card stack" id="aDiktat" hidden>
       <h2>Dem Assistenten diktieren</h2>
       <p class="small muted" style="margin:0">Schreib oder sprich, was eingetragen werden soll, zum Beispiel Bestände, Mindestbestände, Dienste oder neue Listeneinträge. Du siehst jeden Vorschlag, bevor etwas gespeichert wird. Den Medikationsplan ändert der Assistent nicht.</p>
@@ -284,6 +328,22 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
 <datalist id="teamListe"></datalist>
 <dialog id="dlg"><form method="dialog" id="dlgForm"><div class="dh"><h2 id="dlgTitel"></h2></div><div class="db" id="dlgBody"></div><div class="df" id="dlgFoot"></div></form></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="as" role="dialog" aria-modal="true" aria-label="Assistent" data-z="bereit" hidden>
+  <section id="as-buehne">
+    <svg id="as-huegel" viewBox="0 0 400 90" preserveAspectRatio="none" aria-hidden="true"><path fill="var(--hill2)" d="M0 50C80 5 150 20 220 45s120 20 180-15v60H0z"/><path fill="var(--hill)" d="M0 72c90-30 170-10 240 0s110-8 160-22v40H0z"/></svg>
+    <div id="as-kopf"><button type="button" id="as-zu">‹ Zur App</button><button type="button" id="as-ton" aria-pressed="true"></button></div>
+    <button type="button" id="as-figur" aria-label="Sprechen starten oder beenden"></button>
+    <h2 id="as-satz" aria-live="polite"></h2>
+    <p id="as-lage"></p>
+  </section>
+  <section id="as-unten"><div id="as-inhalt">
+    <p id="as-gesagt" hidden></p>
+    <div id="as-karte" hidden></div>
+    <div id="as-chips"></div>
+    <form id="as-form"><input type="text" id="as-text" aria-label="Nachricht an den Assistenten" placeholder="Oder hier schreiben" autocomplete="off" enterkeyhint="send" maxlength="1000"><button type="button" id="as-mik" aria-label="Sprechen" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></form>
+    <p id="as-fuss">Beim Sprechen wandelt dein Gerät die Sprache in Text um. Je nach Gerät läuft das über Apple oder Google, darum bitte keine vollen Namen nennen.</p>
+  </div></section>
+</div>
 
 <style>
 #login{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
@@ -595,7 +655,7 @@ function fehler(e){
 }
 const eref = e => S.db.doc((e._c || "eintraege") + "/" + e.id);
 const kette = {};
-function schreiben(id, fn){ const p = (kette[id] || Promise.resolve()).then(fn); kette[id] = p.catch(() => {}); return p.catch(fehler); }
+function schreiben(id, fn){ const p = (kette[id] || Promise.resolve()).then(fn); kette[id] = p.catch(() => {}); return p.then(() => true, e => { fehler(e); return false; }); }
 
 /* ---------- Dialog ---------- */
 const dlg = $("dlg");
@@ -990,8 +1050,8 @@ function ablSetzen(iso, s, teil){
 function ablWer(iso, s){ const x = dienst(iso, s), k = iso + "_" + s; return (S.ablWer[k] != null ? S.ablWer[k] : (x && x.wer) || S.ich || "").trim(); }
 function ablHaken(iso, s, p, an, grund){
   const wer = ablWer(iso, s);
-  if (an && !wer){ toast("Bitte zuerst den Namen eintragen."); render(); return; }
-  ablSetzen(iso, s, {p:{[p.id]:an ? {wer, um:new Date().toISOString(), grund:grund || null} : null}});
+  if (an && !wer){ toast("Bitte zuerst den Namen eintragen."); render(); return false; }
+  return ablSetzen(iso, s, {p:{[p.id]:an ? {wer, um:new Date().toISOString(), grund:grund || null} : null}});
 }
 function ablGrund(iso, s, p){
   const g = el("input", {type:"text", id:"abl-grund", placeholder:"z. B. Ani hat geschlafen"});
@@ -1329,7 +1389,6 @@ function medBestaetigen(){
     [knopf("Abbrechen", "", zu), knopf("Bestätigen", "primary", async () => { const n = name.value.trim(); if (!n) return toast("Bitte den Namen eintragen.");
       zu(); await schreiben("assi", () => S.db.doc("einstellungen/assistent").set({...(S.assi || {}), medGeprueft:{name:n, zeit:new Date().toISOString()}})); })]);
 }
-$("assiBtn").addEventListener("click", () => { S.tab = "assistent"; baueTabs(); render(); $("main").scrollTo({top:0}); });
 
 /* ---------- Assistent: Diktat mit Vorschau ---------- */
 $("aSenden").addEventListener("click", async () => {
@@ -1455,6 +1514,304 @@ function dienstStart(db){
   db.doc("einstellungen/ablauf").onSnapshot(s => { S.ablauf = s.exists ? {...s.data()} : {}; S.frisch.a = true; render(); }, () => {});
   db.doc("einstellungen/assistent").onSnapshot(s => { S.assi = s.exists ? {...s.data()} : {}; render(); }, () => {});
   window.claude.use("sample").then(sm => { SAMPLE = sm || null; $("aDiktat").hidden = !sm; $("vUpload").hidden = !sm; }).catch(() => {});
+}
+
+/* ================= Sprechender Assistent =================
+   Arbeitet ohne KI-Dienst: feste Befehle, führt durch den Ablauf, hakt ab, füllt die Übergabe aus. */
+const AS = {offen:false, hoert:null, frei:false, ton:true, lauf:0, rec:null, zurueck:null, vorher:null};
+function asFigur(){
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 300 300"); s.setAttribute("class", "as-f"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<g class="as-strahlen">' + Array.from({length:12}, (_, i) => '<path d="M136 44L150 8L164 44Z" fill="var(--ray)" stroke="var(--ray)" stroke-width="8" stroke-linejoin="round" transform="rotate(' + i * 30 + ' 150 150)"/>').join("") + '</g>' +
+    '<g class="as-mond as-schein"><circle cx="150" cy="150" r="138" fill="var(--ray)" opacity=".28"/><circle cx="150" cy="150" r="115" fill="var(--ray)" opacity=".55"/></g>' +
+    '<circle cx="150" cy="150" r="92" fill="var(--figd)"/><circle cx="144" cy="143" r="85" fill="var(--fig)"/>' +
+    '<g class="as-mond" fill="var(--figd)"><circle cx="98" cy="98" r="11"/><circle cx="196" cy="104" r="7"/><circle cx="88" cy="190" r="8"/></g>' +
+    '<g class="as-augen" fill="#13272b"><ellipse class="as-lid" cx="118" cy="138" rx="10" ry="14"/><ellipse class="as-lid" cx="180" cy="138" rx="10" ry="14"/></g>' +
+    '<circle cx="96" cy="166" r="11" fill="#e4572e" opacity=".35"/><circle cx="203" cy="166" r="11" fill="#e4572e" opacity=".35"/><path class="as-mund" d="M126 172q24 32 48 0z" fill="#13272b"/>';
+  return s;
+}
+const asNacht = () => { const h = new Date().getHours(); return h >= 20 || h < 8; };
+$("assiBtn").prepend(asFigur()); $("as-figur").append(asFigur());
+const asLicht = () => { $("assiBtn").classList.toggle("nacht", asNacht()); $("as").classList.toggle("nacht", asNacht()); };
+asLicht(); setInterval(asLicht, 60000);
+
+/* ---- Sprache ---- */
+const asNorm = t => String(t || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9:]+/g, " ").trim();
+const asLaut = t => t.replace(/(\d{1,2}):(\d{2})(\s*Uhr)?/g, (_, h, m) => Number(h) + " Uhr" + (m === "00" ? "" : " " + Number(m))).replace(/–/g, " bis ");
+function asZustand(z){ $("as").dataset.z = z; $("as-lage").textContent = {bereit:"Tipp auf mich und sprich", hoert:"Ich höre zu …", spricht:"Tipp auf mich, um mich zu stoppen"}[z]; $("as-mik").setAttribute("aria-pressed", String(z === "hoert")); }
+function asStill(){ AS.lauf++; if (window.speechSynthesis) speechSynthesis.cancel(); if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
+/* Nachts ist die Stimme von sich aus aus, damit niemand geweckt wird. Die Wahl wird je Tag und Nacht gemerkt. */
+const asTonKey = () => "assistent-stimme-" + (asNacht() ? "nacht" : "tag");
+function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v ? v === "an" : !asNacht(); asTonZeigen(); }
+function asTonZeigen(){ $("as-ton").textContent = AS.ton ? "Stimme an" : "Stimme aus"; $("as-ton").setAttribute("aria-pressed", String(AS.ton)); }
+$("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (!AS.ton && $("as").dataset.z === "spricht"){ asStill(); asZustand("bereit"); } });
+function asSagen(t){
+  asStill(); const n = AS.lauf; $("as-satz").textContent = t;
+  const fertig = () => { if (n !== AS.lauf || !AS.offen) return; AS.lauf++; asZustand("bereit"); if (AS.frei && AS.hoert) asHoeren(); };
+  if (!AS.ton || !window.speechSynthesis){ asZustand("bereit"); setTimeout(fertig, 500); return; }
+  asZustand("spricht");
+  const u = new SpeechSynthesisUtterance(asLaut(t)), v = speechSynthesis.getVoices().filter(x => /^de/i.test(x.lang)); u.lang = "de-DE";
+  const stimme = v.find(x => /premium|enhanced|erweitert/i.test(x.name)) || v.find(x => /anna|petra|google/i.test(x.name)) || v[0]; if (stimme) u.voice = stimme;
+  AS.u = u; u.onend = u.onerror = fertig; speechSynthesis.speak(u); setTimeout(fertig, 2500 + t.length * 110);
+}
+function asHoeren(){
+  asStill(); const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const geht = t => { AS.frei = false; asZustand("bereit"); $("as-lage").textContent = t; };
+  if (!Erkennung) return geht("Dieser Browser kann nicht zuhören. Nimm das Mikrofon auf der Tastatur.");
+  const r = AS.rec = new Erkennung(), satz = $("as-satz").textContent; let t = "";
+  r.lang = "de-DE"; r.interimResults = true;
+  r.onresult = e => { if (AS.rec !== r) return; t = [...e.results].map(x => x[0].transcript).join(""); $("as-gesagt").textContent = t; $("as-gesagt").hidden = false; };
+  r.onerror = e => { if (AS.rec !== r) return; if (e.error === "no-speech" || e.error === "aborted") return; AS.rec = null; geht(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Das Mikrofon ist nicht erlaubt. Du kannst schreiben oder tippen." : "Das Zuhören klappt gerade nicht. Du kannst schreiben oder tippen."); };
+  r.onend = () => { if (AS.rec !== r) return; AS.rec = null; if (t.trim()) asEingabe(t); else { AS.frei = false; asZustand("bereit"); $("as-satz").textContent = satz; $("as-lage").textContent = "Nichts gehört. Tipp auf mich und sprich."; } };
+  asZustand("hoert"); try { r.start(); } catch(e){ AS.rec = null; geht("Das Zuhören klappt gerade nicht. Du kannst schreiben oder tippen."); }
+}
+function asTippen(){ if ($("as").dataset.z === "bereit"){ AS.frei = true; asHoeren(); } else { AS.frei = false; asStill(); asZustand("bereit"); } }
+$("as-figur").addEventListener("click", asTippen); $("as-mik").addEventListener("click", asTippen);
+$("as-form").addEventListener("submit", e => { e.preventDefault(); const t = $("as-text").value; $("as-text").value = ""; AS.frei = false; asEingabe(t); });
+function asEingabe(t){
+  t = t.trim(); if (!t) return; asStill(); asZustand("bereit");
+  $("as-gesagt").textContent = t; $("as-gesagt").hidden = false;
+  (AS.hoert || asBefehl)(t);
+}
+
+/* ---- Anzeige ---- */
+/* o: satz, titel, inhalt[], knoepfe[[Text, Klasse, Funktion]], chips[[Text, Funktion]], hoert(Text) */
+function asZeige(o){
+  AS.hoert = o.hoert || asBefehl;
+  const tun = fn => () => { AS.frei = false; $("as-gesagt").hidden = true; fn(); };
+  const k = $("as-karte"); k.hidden = !o.titel;
+  if (o.titel) k.replaceChildren(el("h2", {text:o.titel}), ...(o.inhalt || []).filter(Boolean), ...(o.knoepfe && o.knoepfe.length ? [el("div", {class:"as-kn"}, o.knoepfe.filter(Boolean).map(([t, c, fn]) => knopf(t, c, tun(fn))))] : []));
+  $("as-chips").replaceChildren(...(o.chips || []).filter(Boolean).map(([t, fn]) => el("button", {type:"button", text:t, onclick:tun(fn)})));
+  $("as").scrollTop = 0; asSagen(o.satz);
+}
+const asChips = () => [[asNacht() ? "Führ mich durch die Nacht" : "Führ mich durch den Tag", asRundeStart], ["Was ist noch offen?", asOffen], ["Übergabe ausfüllen", asUebergabe], ["Wer hat Dienst?", asWer], ["Was kann ich sagen?", asHilfe],
+  S.chef ? ["Offene Aufgaben und Zugänge", asVerwaltung] : ["Anmeldung und Passwort", asVerwaltung]];
+const asStart = satz => asZeige({satz, chips:asChips()});
+const asDarf = () => S.frisch.a && (S.chef || S.ablauf.frei) && !(S.ablauf.ab && ablJetzt()[0] < S.ablauf.ab);
+function asOeffnen(){
+  AS.offen = true; AS.frei = false; AS.zurueck = null; AS.vorher = document.activeElement; $("as").hidden = false; $("as-gesagt").hidden = true; asLicht(); asTonLaden();
+  for (const x of document.querySelectorAll("body > header, body > main, body > nav")) x.inert = true;
+  $("as-figur").focus({preventScroll:true});
+  const [iso, s] = ablJetzt(), wer = ablWer(iso, s), st = asDarf() ? ablStand(iso, s) : null;
+  asStart("Hallo" + (wer ? " " + wer.split(" ")[0] : "") + "! " + (st && st.alle ? st.ok + " von " + st.alle + " Punkten sind erledigt" + (st.spaet ? ", " + st.spaet + " überfällig." : ".") : "Was soll ich für dich erledigen?"));
+}
+function asSchliessen(){
+  asStill(); AS.offen = false; AS.frei = false; AS.hoert = null; $("as").hidden = true;
+  for (const x of document.querySelectorAll("body > header, body > main, body > nav")) x.inert = false;
+  if (AS.vorher && AS.vorher.focus) AS.vorher.focus({preventScroll:true}); render();
+}
+$("as-zu").addEventListener("click", asSchliessen);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && AS.offen && !dlg.open) asSchliessen(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && AS.offen){ AS.frei = false; asStill(); asZustand("bereit"); } });
+$("assiBtn").addEventListener("click", asOeffnen);
+function asVerwaltung(){ asSchliessen(); geheZu({tab:"assistent"}); }
+
+/* ---- Verstehen ---- */
+const AS_RE = {
+  stopp:/\b(stopp?|ende|aufhoeren|schluss|pause|abbrechen)\b/, zurueck:/\b(zurueck|rueckgaengig|falsch|zuruecknehmen)\b/,
+  spaeter:/\b(spaeter|noch nicht|nein|nee|ueberspring\w*|weiter|naechste\w*|nicht machen)\b/,
+  nicht:/\b(nicht (erledigt|gemacht|gegeben|moeglich|geschafft|noetig)|geht nicht|ging nicht|klappt nicht|faellt aus|ausgefallen)\b/,
+  ja:/\b(ja|jo|jawohl|erledigt|fertig|gemacht|gegeben|abhaken|abgehakt|haken|stimmt|genau|richtig|okay|ok)\b/, neg:/\b(nicht|kein\w*|nein|nee|noch)\b/
+};
+const asJa = n => AS_RE.ja.test(n) && !AS_RE.neg.test(n);
+const AS_ZAHL = {null:0, ein:1, eins:1, eine:1, einen:1, zwei:2, zwo:2, drei:3, vier:4, fuenf:5, sechs:6, sieben:7, acht:8, neun:9, zehn:10, elf:11, zwoelf:12, dreizehn:13, vierzehn:14, fuenfzehn:15, sechzehn:16, siebzehn:17, achtzehn:18, neunzehn:19, zwanzig:20, dreissig:30, vierzig:40, fuenfzig:50, hundert:100};
+const AS_LEER = new Set("erledigt gemacht heute bitte abhaken abgehakt haken fertig habe haben wurde wurden sind trage eintragen bestand stueck packung packungen noch jetzt gegeben schon alle alles und oder uhr eine einen setze".split(" "));
+const asWorte = t => asNorm(t).split(" ").filter(w => w.length >= 4 && !/^\d/.test(w) && !AS_LEER.has(w)).map(w => w.replace(/^ge(?=putz|wechsel|reinig)/, ""));
+/* Treffer: gleicher Wortanfang, oder das eine Wort steckt im anderen (Katheter in Absaugkatheter) */
+function asPasst(a, b){ let i = 0; while (i < a.length && a[i] === b[i]) i++; return i >= Math.min(5, a.length, b.length) && i >= Math.min(a.length, b.length) * .6 || (a.length >= 6 && b.includes(a)) || (b.length >= 6 && a.includes(b)); }
+function asSuche(text, liste, name){
+  const w = asWorte(text); if (!w.length) return [];
+  const p = liste.map(x => { const nw = asWorte(name(x)); return [x, w.filter(a => nw.some(b => asPasst(a, b))).length]; }).filter(x => x[1]), max = Math.max(0, ...p.map(x => x[1]));
+  return p.filter(x => x[1] === max).map(x => x[0]);
+}
+
+/* ---- Ablauf ---- */
+const asMed = p => /medik|salbut|movicol|tropfen|tablette/i.test(p.name);
+const asZeit = (p, iso, s) => { const h = hakenDoc(iso, s); return h && h.kiga && p.zKiga ? p.zKiga : p.z || ""; };
+const asOffenePunkte = (iso, s) => { const h = hakenDoc(iso, s); return ablPunkte(iso, s).filter(p => !(h && h.p && h.p[p.id])); };
+const asLabel = (p, iso, s) => p.name.replace(/\s*\(.*?\)/g, "") + (/\d/.test(asZeit(p, iso, s)) ? ", " + asZeit(p, iso, s).replace(/\s*\(.*?\)/g, "") : "");
+/* Ab wann ein Punkt dran ist: eigene Uhrzeit, sonst die des Punktes davor. Nur-heute-Punkte und „Im Nachtdienst“ gehen immer. */
+function asDran(iso, s){
+  const auf = new Map(); let t = 0;
+  for (const p of ablPunkte(iso, s)){
+    const m = /(\d{1,2}):(\d{2})/.exec(asZeit(p, iso, s));
+    if (m){ const u = m[1].padStart(2, "0") + ":" + m[2]; t = +new Date((s === "nacht" && u < "12:00" ? addTage(iso, 1) : iso) + "T" + u + ":00"); auf.set(p.id, t); }
+    else auf.set(p.id, (p.tage || []).length || p.nurKiga || /im nachtdienst/i.test(p.z || "") ? 0 : t);
+  }
+  return auf;
+}
+function asName(weiter){
+  const [iso, s] = ablJetzt(), k = iso + "_" + s; if (ablWer(iso, s)) return weiter();
+  const nimm = t => { const n = String(t).trim().slice(0, 60); if (!n) return; const w = asNorm(n).split(" "); S.ablWer[k] = teamNamen().find(x => w.includes(asNorm(x).split(" ")[0])) || n; weiter(); };
+  asZeige({satz:"Wer hat gerade Dienst?", chips:teamNamen().map(n => [n, () => nimm(n)]), hoert:nimm});
+}
+function asRundeStart(){
+  if (!asDarf()) return asStart("Der Ablauf ist hier gerade nicht verfügbar.");
+  asName(() => {
+    const [iso, s] = ablJetzt(), h = hakenDoc(iso, s), wt = new Date(iso + "T12:00:00").getDay();
+    if (s === "tag" && wt > 0 && wt < 6 && !(h && h.kiga != null) && (S.ablauf.punkte || []).some(p => p.nurKiga || p.zKiga)){
+      const setze = async kiga => { if (await ablSetzen(iso, s, {kiga})) asRunde(iso, s, false); else asStart("Das konnte ich nicht speichern. Bitte versuch es gleich noch einmal."); };
+      return asZeige({satz:"Ist heute Kindergartentag?", titel:"Kindergartentag?", knoepfe:[["Ja", "primary", () => setze(true)], ["Nein", "", () => setze(false)]],
+        hoert:t => { const n = asNorm(t); if (AS_RE.stopp.test(n)) return asStart("In Ordnung."); if (asJa(n)) return setze(true); if (/\b(nein|nee|nicht|kein\w*)\b/.test(n)) return setze(false); asSagen("Bitte sag ja oder nein."); }});
+    }
+    asRunde(iso, s, false);
+  });
+}
+function asRunde(iso, s, alles){
+  const weg = new Set();
+  const holen = () => { const auf = asDran(iso, s), bis = Date.now() + 30 * 60000; return asOffenePunkte(iso, s).filter(p => !weg.has(p.id) && (alles || (auf.get(p.id) || 0) <= bis)); };
+  const speichern = async (p, grund) => {
+    if (!await ablHaken(iso, s, p, true, grund)) return asZeige({satz:"Das konnte ich nicht speichern. Bitte versuch es noch einmal.", titel:p.name, knoepfe:[["Noch einmal", "primary", () => speichern(p, grund)], ["Beenden", "", () => asStart("In Ordnung.")]]});
+    AS.zurueck = {text:p.name, tun:() => ablHaken(iso, s, p, false)}; naechster(grund ? "Der Grund ist notiert. " : "Abgehakt. ");
+  };
+  const undo = async () => { const z = AS.zurueck; if (!z) return asSagen("Es gibt nichts zurückzunehmen."); AS.zurueck = null; naechster(await z.tun() ? "Zurückgenommen. " : "Das konnte ich nicht zurücknehmen. "); };
+  const grund = p => {
+    const g = el("input", {type:"text", "aria-label":"Grund", placeholder:"z. B. Ani hat geschlafen", maxlength:"200"}), ok = t => { t = String(t).trim(); if (!t) return asSagen("Bitte nenne kurz den Grund."); speichern(p, t.slice(0, 200)); };
+    asZeige({satz:"Warum nicht?", titel:p.name, inhalt:[g], knoepfe:[["Grund speichern", "primary", () => ok(g.value)], ["Zurück", "", () => zeig(p, "")]], hoert:t => AS_RE.stopp.test(asNorm(t)) || /^zurueck$/.test(asNorm(t)) ? zeig(p, "") : ok(t)});
+  };
+  /* Medikamente per Sprache erst nach Rückfrage, ein verhörtes „ja“ soll keine Gabe eintragen */
+  const sicher = p => asZeige({satz:asLabel(p, iso, s) + ": wirklich gegeben?", titel:p.name, inhalt:[el("p", {class:"muted", text:asZeit(p, iso, s)})], knoepfe:[["Ja, gegeben", "primary", () => speichern(p)], ["Nein", "", () => zeig(p, "")]],
+    hoert:t => asJa(asNorm(t)) ? speichern(p) : zeig(p, "Nicht eingetragen. ")});
+  const zeig = (p, davor) => {
+    const st = ablStand(iso, s), h = hakenDoc(iso, s), spaet = +ablBis(p, iso, s, h && h.kiga) + KULANZ < Date.now();
+    asZeige({satz:(davor || "") + asLabel(p, iso, s) + (asMed(p) ? ": schon gegeben?" : ": schon erledigt?"), titel:p.name,
+      inhalt:[el("p", {class:"muted", text:asZeit(p, iso, s)}), spaet ? el("p", {class:"warnz", text:"überfällig"}) : null, el("div", {class:"as-balken", "aria-hidden":"true"}, el("i", {style:"width:" + Math.round(100 * st.ok / Math.max(1, st.alle)) + "%"})), el("p", {class:"small muted", text:st.ok + " von " + st.alle + " erledigt · abgehakt von " + ablWer(iso, s)})],
+      knoepfe:[[asMed(p) ? "Gegeben" : "Erledigt", "primary", () => speichern(p)], ["Später", "", () => { weg.add(p.id); naechster(""); }], ["Geht nicht", "", () => grund(p)], AS.zurueck ? ["Letztes zurücknehmen", "quiet", undo] : null],
+      chips:[["Name ändern", () => { S.ablWer[iso + "_" + s] = ""; asName(() => zeig(p, "")); }], ["Beenden", () => asStart("In Ordnung. Ich bin da, wenn du mich brauchst.")]],
+      hoert:t => { const n = asNorm(t);
+        if (AS_RE.stopp.test(n)) return asStart("In Ordnung. Ich bin da, wenn du mich brauchst.");
+        if (AS_RE.zurueck.test(n)) return undo();
+        if (AS_RE.nicht.test(n) && !/noch nicht/.test(n)) return grund(p);
+        if (AS_RE.spaeter.test(n)){ weg.add(p.id); return naechster("Später. "); }
+        if (asJa(n)) return asMed(p) ? sicher(p) : speichern(p);
+        asSagen("Sag bitte: erledigt, später, geht nicht oder stopp."); }});
+  };
+  const naechster = davor => {
+    if (!AS.offen) return;
+    const p = holen()[0]; if (p) return zeig(p, davor);
+    const rest = asOffenePunkte(iso, s), auf = asDran(iso, s), dann = rest.filter(x => !weg.has(x.id)).sort((a, b) => auf.get(a.id) - auf.get(b.id))[0];
+    asZeige({satz:(davor || "") + (!rest.length ? "Alles ist erledigt. Super!" : dann ? "Gerade ist nichts weiter dran. Als Nächstes kommt: " + asLabel(dann, iso, s) + "." : "Das waren alle. " + rest.length + (rest.length === 1 ? " Punkt bleibt" : " Punkte bleiben") + " für später."),
+      titel:rest.length ? "Noch offen: " + rest.length : "Geschafft", knoepfe:[rest.length ? ["Alle offenen durchgehen", "primary", () => asRunde(iso, s, true)] : ["Übergabe ausfüllen", "primary", asUebergabe], AS.zurueck ? ["Letztes zurücknehmen", "", undo] : null], chips:asChips()});
+  };
+  naechster("");
+}
+function asOffen(){
+  if (!asDarf()) return asStart("Der Ablauf ist hier gerade nicht verfügbar.");
+  const [iso, s] = ablJetzt(), l = asOffenePunkte(iso, s), h = hakenDoc(iso, s), spaet = p => +ablBis(p, iso, s, h && h.kiga) + KULANZ < Date.now(), n = l.filter(spaet).length;
+  if (!l.length) return asStart("In dieser Schicht ist nichts mehr offen.");
+  asZeige({satz:(l.length === 1 ? "Ein Punkt ist" : l.length + " Punkte sind") + " noch offen" + (n ? ", davon " + n + " überfällig." : "."), titel:"Noch offen",
+    inhalt:[el("ul", {class:"as-liste"}, l.map(p => el("li", {}, el("span", {text:p.name}), el("b", {class:spaet(p) ? "warnz" : "small", text:spaet(p) ? "überfällig" : asZeit(p, iso, s)}))))],
+    knoepfe:[["Alle durchgehen", "primary", () => asName(() => asRunde(iso, s, true))]], chips:asChips()});
+}
+/* Ein Punkt, den jemand frei genannt hat: immer erst zeigen und bestätigen lassen */
+function asPunkt(iso, s, l){
+  const bestaetigen = p => asName(() => { const tun = async () => { if (await ablHaken(iso, s, p, true)){ AS.zurueck = {tun:() => ablHaken(iso, s, p, false)}; asZeige({satz:"Abgehakt: " + asLabel(p, iso, s) + ".", chips:[["Rückgängig", async () => asStart(await ablHaken(iso, s, p, false) ? "Zurückgenommen." : "Das konnte ich nicht zurücknehmen.")], ...asChips()]}); } else asStart("Das konnte ich nicht speichern."); };
+    asZeige({satz:"Soll ich das abhaken: " + asLabel(p, iso, s) + "?", titel:p.name, inhalt:[el("p", {class:"muted", text:asZeit(p, iso, s) + " · abgehakt von " + ablWer(iso, s)})], knoepfe:[["Ja, abhaken", "primary", tun], ["Nein", "", () => asStart("In Ordnung, nichts geändert.")]], hoert:t => asJa(asNorm(t)) ? tun() : asStart("In Ordnung, nichts geändert.")}); });
+  if (l.length === 1) return bestaetigen(l[0]);
+  asZeige({satz:"Welchen Punkt meinst du?", chips:[...l.slice(0, 8).map(p => [asLabel(p, iso, s), () => bestaetigen(p)]), ["Keinen davon", () => asStart("In Ordnung, nichts geändert.")]],
+    hoert:t => { const z = asUhr(t), m = l.filter(p => z != null ? asStunden(p, iso, s).includes(z) : asSuche(t, [p], x => x.name).length); if (m.length === 1) return bestaetigen(m[0]); asBefehl(t); }});
+}
+const asUhr = t => { const m = /\b(\d{1,2})(?::\d{2})?\s*uhr\b|\bum (\d{1,2})\b/.exec(asNorm(t).replace(/\b(\w+)(?= uhr\b)/, w => w in AS_ZAHL ? AS_ZAHL[w] : w)); return m ? Number(m[1] || m[2]) % 24 : null; };
+const asStunden = (p, iso, s) => [...asZeit(p, iso, s).matchAll(/(\d{1,2}):\d{2}/g)].map(m => Number(m[1]));
+
+/* ---- Übergabe ausfüllen ---- */
+function asInsFeld(f, t){ formLesen(); const alt = (S.draft.w[f.k] || "").trim(); S.draft.w[f.k] = alt ? alt + (/[.!?]$/.test(alt) ? " " : ". ") + t : t; if (!S.draft.von) S.draft.von = ablWer(...ablJetzt()); baueFelder(); formFuellen(); draftMerken(); }
+function asUebergabe(){
+  baueFelder(); const F = S.felder; let i = 0;
+  const ende = () => { const leer = F.filter(f => !(S.draft.w[f.k] || "").trim()).length;
+    asZeige({satz:"Schau bitte noch einmal drüber und tippe dann auf Übergabe speichern.", titel:"Übergabe ausgefüllt", inhalt:[el("p", {text:F.length - leer + " von " + F.length + " Feldern sind ausgefüllt. Gespeichert ist noch nichts."})], knoepfe:[["Ansehen und speichern", "primary", () => { asSchliessen(); geheZu({tab:"uebergabe"}); }]], chips:asChips()}); };
+  const zeig = davor => {
+    if (i >= F.length) return ende();
+    const f = F[i], alt = S.draft.w[f.k] || "", feld = el("textarea", {rows:3, "aria-label":f.l, value:alt, placeholder:f.h || "Antippen und schreiben oder sprechen"});
+    const merken = () => { formLesen(); S.draft.w[f.k] = feld.value.trim(); if (!S.draft.von) S.draft.von = ablWer(...ablJetzt()); formFuellen(); draftMerken(); };
+    feld.addEventListener("input", merken);
+    const vor = () => { merken(); i++; zeig(""); }, zurueck = () => { merken(); i = Math.max(0, i - 1); zeig(""); };
+    asZeige({satz:(davor || "") + f.l + "?", titel:f.l, inhalt:[feld, el("p", {class:"small muted", text:"Feld " + (i + 1) + " von " + F.length + ". Sag „weiter“, „zurück“, „löschen“ oder „stopp“."})],
+      knoepfe:[["Weiter", "primary", vor], i ? ["Zurück", "", zurueck] : null, ["Fertig", "", () => { merken(); ende(); }]],
+      hoert:t => { const n = asNorm(t);
+        if (/^(stopp?|ende|fertig|schluss|aufhoeren)$/.test(n)) return ende();
+        if (/^(weiter|nichts|naechstes( feld)?|ueberspringen|keine angabe)$/.test(n)) return vor();
+        if (/^zurueck$/.test(n)) return zurueck();
+        if (/^(loeschen|alles loeschen|falsch)$/.test(n)){ feld.value = ""; merken(); return zeig("Gelöscht. "); }
+        asInsFeld(f, t.trim()); i++; zeig("Notiert. "); }});
+  };
+  zeig(S.editId ? "Du bearbeitest eine gespeicherte Übergabe. " : "");
+}
+function asNotiz(t){
+  const m = /^\s*(?:bitte\s+)?(?:notiere?|schreibe?|trage?)\s+(?:bitte\s+)?(?:(?:in|bei|unter|zu|zur|zum|ins)\s+)?(.+)$/i.exec(t); if (!m) return false;
+  if (/^\s*(bitte\s+)?trag/i.test(t) && !/^\s*(bitte\s+)?trage?\s+(bitte\s+)?(in|bei|unter|zu|zur|zum|ins)\s/i.test(t)) return false;
+  const w = m[1].split(/\s+/);
+  for (let i = 0; i < Math.min(w.length - 1, 5); i++){ const a = asNorm(w[i]); if (a.length < 5) continue;
+    const f = S.felder.find(f => asWorte(f.l).some(b => asPasst(a, b))); if (!f) continue;
+    const text = w.slice(i + 1).join(" ").replace(/^(ein|dass|folgendes)[:,]?\s+/i, "").replace(/\s+ein$/i, "").trim(); if (!text) return false;
+    const tun = () => { asInsFeld(f, text); asZeige({satz:"Notiert. Die Übergabe ist noch nicht gespeichert.", chips:[["Übergabe ansehen", () => { asSchliessen(); geheZu({tab:"uebergabe"}); }], ...asChips()]}); };
+    asZeige({satz:"Soll ich das bei " + f.l + " notieren?", titel:f.l, inhalt:[el("p", {text})], knoepfe:[["Ja, notieren", "primary", tun], ["Nein", "", () => asStart("In Ordnung, nichts geändert.")]], hoert:x => asJa(asNorm(x)) ? tun() : asStart("In Ordnung, nichts geändert.")});
+    return true; }
+  return false;
+}
+
+/* ---- Bestand, Checklisten, Dienstplan ---- */
+function asBestand(t){
+  const w = asNorm(t).replace(/ ein$/, "").split(" "), z = w.map(x => /^\d+$/.test(x) ? Number(x) : x in AS_ZAHL ? AS_ZAHL[x] : null), idx = z.map((x, i) => x == null ? -1 : i).filter(i => i >= 0); if (!idx.length) return false;
+  const vor = idx.find(i => /^(packung|stueck|karton|flasche|rolle|dose|mal$)/.test(w[i + 1] || "")), n = z[vor != null ? vor : idx[idx.length - 1]];
+  const mat = S.bereiche.filter(b => b.gruppe === "material").map(b => b.id), l = asSuche(t, S.eintraege.filter(e => mat.includes(e.b)), e => (e.w && e.w.name) || ""); if (!l.length) return false;
+  const frag = e => { const alt = zahl(e.w.bestand), setze = v => schreiben(e.id, () => eref(e).update({w:{bestand:v}}));
+    const tun = async () => { if (!await setze(n)) return asStart("Das konnte ich nicht speichern."); asZeige({satz:"Eingetragen. Der Bestand ist jetzt " + n + ".", chips:[["Rückgängig", async () => asStart(await setze(alt) ? "Zurückgenommen." : "Das konnte ich nicht zurücknehmen.")], ...asChips()]}); };
+    asZeige({satz:"Soll ich den Bestand auf " + n + " setzen?", titel:e.w.name, inhalt:[el("ul", {class:"as-liste"}, el("li", {}, el("span", {text:"Bisher"}), el("b", {text:alt == null ? "nicht gezählt" : String(alt)})), el("li", {}, el("span", {text:"Neu"}), el("b", {text:String(n)})))],
+      knoepfe:[["Ja, eintragen", "primary", tun], ["Nein", "", () => asStart("In Ordnung, nichts geändert.")]], hoert:x => asJa(asNorm(x)) ? tun() : asStart("In Ordnung, nichts geändert.")}); };
+  if (l.length === 1) frag(l[0]); else asZeige({satz:"Welchen Artikel meinst du?", chips:[...l.slice(0, 8).map(e => [e.w.name, () => frag(e)]), ["Keinen davon", () => asStart("In Ordnung, nichts geändert.")]]});
+  return true;
+}
+function asCheckliste(b){
+  const weg = new Set(), tk = b.felder && b.felder[0] ? b.felder[0].k : "name";
+  const zeig = davor => {
+    if (!AS.offen) return;
+    const alle = eintraegeVon(b), e = alle.find(x => !x.ok && !weg.has(x.id)), ok = alle.filter(x => x.ok).length;
+    if (!e) return asZeige({satz:(davor || "") + (ok === alle.length ? b.name + " ist vollständig." : alle.length - ok + (alle.length - ok === 1 ? " Punkt fehlt" : " Punkte fehlen") + " noch in " + b.name + "."), chips:[["Liste ansehen", () => { asSchliessen(); geheZu({tab:b.gruppe, sel:b.id}); }], ...asChips()]});
+    const w = e.w || {}, name = w[tk] || "Eintrag", da = async () => { if (await schreiben(e.id, () => eref(e).update({ok:true}))) zeig(""); else asStart("Das konnte ich nicht speichern."); }, nein = () => { weg.add(e.id); zeig(""); };
+    asZeige({satz:(davor || "") + name + (w.menge ? ", " + w.menge : "") + "?", titel:name, inhalt:[el("p", {class:"muted", text:[w.bereich, w.menge, w.hinweis].filter(Boolean).join(" · ")}), el("p", {class:"small muted", text:b.name + ": " + ok + " von " + alle.length + " abgehakt"})],
+      knoepfe:[["Ist da", "primary", da], ["Fehlt", "", nein]], chips:[["Beenden", () => asStart("In Ordnung.")]],
+      hoert:t => { const n = asNorm(t); if (AS_RE.stopp.test(n)) return asStart("In Ordnung."); if (/\b(fehlt|nein|nee|nicht|weiter|spaeter)\b/.test(n)) return nein(); if (asJa(n) || /\b(da|drin|vorhanden)\b/.test(n)) return da(); asSagen("Sag bitte: ist da, fehlt oder stopp."); }});
+  };
+  zeig("");
+}
+function asWer(){
+  const h = heuteISO(), z = [["Heute Tag", h, "tag"], ["Heute Nacht", h, "nacht"], ["Morgen Tag", addTage(h, 1), "tag"], ["Morgen Nacht", addTage(h, 1), "nacht"]].map(([l, d, s]) => { const x = dienst(d, s); return [l, x && x.wer ? x.wer : "nicht besetzt"]; });
+  const j = new Date().getHours() < 16 ? z.slice(0, 2) : z.slice(1, 3);
+  asZeige({satz:j.map(([l, w]) => l + ": " + w + ".").join(" "), titel:"Dienstplan", inhalt:[el("ul", {class:"as-liste"}, z.map(([l, w]) => el("li", {}, el("span", {text:l}), el("b", {text:w}))))], knoepfe:[["Dienstplan öffnen", "", () => { asSchliessen(); geheZu({tab:"dienst", dsub:"plan", monat:h.slice(0, 7)}); }]], chips:asChips()});
+}
+
+/* ---- An der App weiterarbeiten (nur Verwalterin) ---- */
+function asNeuesFeld(name){
+  name = name.charAt(0).toUpperCase() + name.slice(1); if (S.felder.some(f => asNorm(f.l) === asNorm(name))) return asStart("Das Feld " + name + " gibt es schon.");
+  const tun = async () => { const felder = [...S.felder, {k:neuerKey(), l:name, h:""}]; formLesen(); if (await schreiben("einstellungen", () => S.db.doc("einstellungen/uebergabe").set({felder}))) asStart("Fertig. Das Feld " + name + " steht jetzt in jeder neuen Übergabe."); else asStart("Das konnte ich nicht speichern."); };
+  asZeige({satz:"Soll ich das Feld " + name + " in die Übergabe einbauen?", titel:"Neues Feld: " + name, inhalt:[el("p", {class:"muted", text:"Es erscheint für alle in jeder neuen Übergabe. Ändern kannst du es dort unter „Felder anpassen“."})], knoepfe:[["Ja, einbauen", "primary", tun], ["Nein", "", () => asStart("In Ordnung, nichts geändert.")]], hoert:t => asJa(asNorm(t)) ? tun() : asStart("In Ordnung, nichts geändert.")});
+}
+function asHilfe(){
+  const b = ["„Führ mich durch den Tag“", "„Zähne putzen erledigt“", "„Übergabe ausfüllen“", "„Notiere bei Schlaf: hat gut geschlafen“", "„Absaugkatheter 4 Packungen“", "„Notfalltasche durchgehen“", "„Wer hat heute Nacht Dienst?“"];
+  if (S.chef) b.push("„Neues Feld Temperatur“", "„Neuer Punkt Blumen gießen“");
+  asZeige({satz:"Das kannst du mir zum Beispiel sagen.", titel:"Was ich verstehe", inhalt:[el("ul", {class:"as-liste"}, b.map(t => el("li", {text:t}))), el("p", {class:"small muted", text:"Ich verstehe feste Sätze, keine freien Gespräche. Den Medikamentenplan ändere ich nicht."})], chips:asChips()});
+}
+function asBefehl(t){
+  const n = asNorm(t); let m;
+  if (/(medikamentenplan|medikationsplan|dosis|dosier)/.test(n)) return asZeige({satz:"Den Medikamentenplan ändere ich nicht. Ich kann ihn dir öffnen.", chips:[["Medikamentenplan öffnen", () => { asSchliessen(); geheZu({tab:"mehr", sel:"medikationsplan"}); }], ...asChips()]});
+  if (AS_RE.stopp.test(n)) return AS.frei = false, asStart("In Ordnung. Ich bin da, wenn du mich brauchst.");
+  if (S.chef && (m = /neues\s+feld\s*(?:in\s+(?:der|die)\s+übergabe)?\s*(?:für|namens|:)?\s*(.{2,60})$/i.exec(t))) return asNeuesFeld(m[1].replace(/\s+(ein|hinzu)?(bauen|fügen)$/i, "").trim());
+  if (S.chef && (m = /neue[rn]?\s+(?:punkt|aufgabe)\s*(?:für den (?:tag|nacht)\S*|im (?:tag|nacht)\S*)?\s*:?\s*(.{2,120})$/i.exec(t))){ asSchliessen(); geheZu({tab:"ablauf"}); ablDialog(/nachtdienst|nachtschicht/i.test(t) ? "nacht" : ablJetzt()[1], null); $("abl-name").value = m[1].charAt(0).toUpperCase() + m[1].slice(1); return; }
+  if (asNotiz(t)) return;
+  if (/\bwer\b.*\b(dienst|arbeitet|kommt|da)\b|dienstplan/.test(n)) return asWer();
+  if (/\buebergabe\b/.test(n)) return asUebergabe();
+  if (/durch (den|die) (tag|nacht|dienst|schicht)|\bfuehr|rundgang|los gehts?|(was|naechste\w*).*(steht an|jetzt dran|als naechstes|punkt|aufgabe)/.test(n)) return asRundeStart();
+  const ck = S.bereiche.find(b => b.gruppe === "checklisten" && n.includes(asNorm(b.name)));
+  if (ck && !asJa(n)) return asCheckliste(ck);
+  if (/\b(offen|ueberfaellig|noch zu tun|status|was fehlt)\b/.test(n)) return asOffen();
+  if (asUhr(t) == null && !AS_RE.ja.test(n) && asBestand(t)) return;
+  if (asDarf()){
+    const [iso, s] = ablJetzt(), alle = ablPunkte(iso, s), offen = asOffenePunkte(iso, s), z = asUhr(t), zeit = l => { const x = z == null ? [] : l.filter(p => asStunden(p, iso, s).includes(z)); return x.length ? x : z == null ? l : []; };
+    const l = zeit(asSuche(t, offen, p => p.name)); if (l.length) return asPunkt(iso, s, l);
+    if (zeit(asSuche(t, alle, p => p.name)).length) return asStart("Das ist schon abgehakt.");
+  }
+  if (/\b(hilfe|was kannst du)\b/.test(n)) return asHilfe();
+  asZeige({satz:"Das habe ich nicht verstanden. Versuch es bitte anders.", chips:asChips()});
 }
 
 let unsubU = null, ladeT = null;
