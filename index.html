@@ -288,7 +288,7 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
 #login{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
 #login[hidden]{display:none}
 #login .card{width:100%;max-width:420px}
-input[type=email]{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;min-height:46px;font:inherit;background:var(--surface);color:var(--ink)}
+input[type=email],input[type=password]{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;min-height:46px;font:inherit;background:var(--surface);color:var(--ink)}
 .zugang{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px}
 </style>
 <div id="login">
@@ -296,8 +296,18 @@ input[type=email]{width:100%;border:1.5px solid var(--line);border-radius:10px;p
     <h1 style="margin:0">Ani-App</h1>
     <p id="lText" style="margin:0">Einen Moment …</p>
     <form id="lForm" class="stack" hidden>
-      <label class="f">Deine E-Mail-Adresse<input type="email" id="lMail" autocomplete="email" required></label>
-      <button type="submit" class="btn primary" id="lSenden">Anmelde-Link schicken</button>
+      <label class="f">Deine E-Mail-Adresse<input type="email" id="lMail" autocomplete="username" required></label>
+      <label class="f">Passwort<input type="password" id="lPw" autocomplete="current-password" required></label>
+      <button type="submit" class="btn primary" id="lAn">Anmelden</button>
+      <p class="small muted" style="margin:0">Noch kein Passwort oder vergessen? Bitte Jenny um einen neuen Einladungslink. Oder lass dir einen Link per E-Mail schicken:</p>
+      <button type="button" class="btn" id="lSenden">Anmelde-Link per E-Mail</button>
+    </form>
+    <form id="lNeu" class="stack" hidden>
+      <input type="email" id="lNeuMail" autocomplete="username" hidden>
+      <label class="f">Neues Passwort<span class="h">Mindestens 8 Zeichen</span><input type="password" id="lNeuPw" autocomplete="new-password" minlength="8" maxlength="60" required></label>
+      <label class="row small"><input type="checkbox" id="lZeigen" style="width:22px;height:22px">Passwort anzeigen</label>
+      <button type="submit" class="btn primary" id="lNeuOk">Passwort speichern</button>
+      <button type="button" class="btn" id="lSpaeter" hidden>Später</button>
     </form>
     <button type="button" class="btn" id="lAbmelden" hidden>Mit anderer Adresse anmelden</button>
   </section>
@@ -309,7 +319,7 @@ input[type=email]{width:100%;border:1.5px solid var(--line);border-radius:10px;p
 "use strict";
 const PROJEKT = "https://apqshlffswcwtbolmmqi.supabase.co", SCHLUESSEL = "sb_publishable_alVCorZp6amHbCuzkN3SDA_laA6-fAq";
 const g = id => document.getElementById(id);
-const zeige = (text, form, abmelden) => { g("login").hidden = false; g("lText").textContent = text; g("lForm").hidden = !form; g("lAbmelden").hidden = !abmelden; };
+const zeige = (text, form, abmelden) => { g("login").hidden = false; g("lNeu").hidden = true; g("lText").style.color = ""; g("lText").textContent = text; g("lForm").hidden = !form; g("lAbmelden").hidden = !abmelden; };
 let fertig, rolle = null, email = "", drin = false;
 const bereit = new Promise(r => { fertig = r; });
 window.claude = { use: n => n === "db" ? bereit : Promise.resolve(n === "user" ? { isOwner: async () => rolle === "chef" } : null) };
@@ -388,28 +398,69 @@ function live(){
 }
 
 /* ---- Anmeldung ---- */
+const warnung = t => { g("lText").textContent = t; g("lText").style.color = "var(--warn-ink)"; };
+let einladung = (location.hash.match(/^#einladung=([0-9a-f]{64})$/) || [])[1] || null;
+const ruf = async d => { const { data, error } = await sb.functions.invoke("einladung", { body: d }); if (error) throw error; return data; };
+function passwortForm(text, spaeter){ zeige(text, false, false); g("lNeu").hidden = false; g("lSpaeter").hidden = !spaeter; g("lNeuPw").value = ""; g("lNeuMail").value = email; }
+window.addEventListener("hashchange", () => { if (location.hash.startsWith("#einladung=")) location.reload(); });
+if (einladung) passwortForm("Willkommen in der Ani-App! Lege hier dein eigenes Passwort fest. Damit kannst du dich danach jederzeit anmelden.", false);
+g("lZeigen").addEventListener("change", e => { g("lNeuPw").type = e.target.checked ? "text" : "password"; });
+g("lSpaeter").addEventListener("click", () => { g("login").hidden = true; });
+g("lNeu").addEventListener("submit", async e => {
+  e.preventDefault(); const pw = g("lNeuPw").value; if (pw.length < 8) return warnung("Das Passwort braucht mindestens 8 Zeichen.");
+  g("lNeuOk").disabled = true;
+  try {
+    if (einladung){
+      const d = await ruf({ aktion: "einloesen", schluessel: einladung, passwort: pw });
+      if (d.fehler === "passwort") warnung("Dieses Passwort geht nicht. Bitte nimm ein längeres oder ein anderes.");
+      else if (d.fehler === "ungueltig"){ einladung = null; history.replaceState(null, "", location.pathname); zeige("", true, false); warnung("Dieser Einladungslink ist abgelaufen oder wurde schon benutzt. Melde dich mit deinem Passwort an oder bitte Jenny um einen neuen Link."); }
+      else if (d.fehler) throw new Error(d.fehler);
+      else {
+        einladung = null; history.replaceState(null, "", location.pathname); drin = false;
+        const { error } = await sb.auth.signInWithPassword({ email: d.email, password: pw });
+        if (error){ zeige("Dein Passwort ist gespeichert. Bitte melde dich jetzt damit an.", true, false); g("lMail").value = d.email; }
+      }
+    } else {
+      const { error } = await sb.auth.updateUser({ password: pw, data: { hat_passwort: true } });
+      if (error) warnung(error.code === "same_password" ? "Das ist dein bisheriges Passwort. Bitte nimm ein neues." : error.code === "weak_password" ? "Dieses Passwort ist zu einfach. Bitte nimm ein anderes." : "Das Passwort konnte nicht gespeichert werden. Melde dich bitte einmal ab und wieder an und versuche es dann noch einmal.");
+      else g("login").hidden = true;
+    }
+  } catch (x) { console.error(x); warnung("Das hat gerade nicht geklappt. Bitte prüfe die Internetverbindung und versuche es noch einmal."); }
+  g("lNeuOk").disabled = false;
+});
 async function pruefe(session){
-  if (!session){ if (drin) return location.reload(); return zeige("Bitte melde dich mit deiner E-Mail-Adresse an. Du bekommst einen Link zugeschickt, ein Passwort brauchst du nicht.", true, false); }
+  if (einladung) return;
+  if (!session){ if (drin) return location.reload(); return zeige("Bitte melde dich mit deiner E-Mail-Adresse und deinem Passwort an.", true, false); }
   if (drin) return;
   email = (session.user.email || "").toLowerCase();
   const { data, error } = await sb.from("mitglieder").select("rolle,name").eq("email", email).maybeSingle();
   if (error) return zeige("Die Anmeldung konnte gerade nicht geprüft werden. Bitte die Seite neu laden.", false, true);
   if (!data) return zeige("Für " + email + " ist noch kein Zugang eingerichtet. Bitte wende dich an Jenny.", false, true);
   rolle = data.rolle; drin = true; g("login").hidden = true; live(); fertig(DB); zugaenge();
+  if (!(session.user.user_metadata || {}).hat_passwort) passwortForm("Lege dir ein eigenes Passwort fest. Damit kannst du dich künftig jederzeit anmelden, ohne auf eine E-Mail zu warten.", true);
 }
 sb.auth.onAuthStateChange((ereignis, session) => { if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(ereignis)) setTimeout(() => pruefe(session), 0); });
 g("lForm").addEventListener("submit", async e => {
-  e.preventDefault(); const mail = g("lMail").value.trim().toLowerCase(); if (!mail) return;
+  e.preventDefault(); const mail = g("lMail").value.trim().toLowerCase(), password = g("lPw").value;
+  g("lAn").disabled = true; let error = null;
+  try { error = (await sb.auth.signInWithPassword({ email: mail, password })).error; } catch (x) { error = x; }
+  g("lAn").disabled = false;
+  if (!error){ g("lPw").value = ""; return; }
+  warnung(error.code === "invalid_credentials" || error.code === "email_not_confirmed" ? "E-Mail-Adresse oder Passwort stimmt nicht. Wenn du noch kein Passwort hast, bitte Jenny um einen Einladungslink."
+    : error.status === 429 ? "Das waren zu viele Versuche hintereinander. Bitte warte ein paar Minuten." : "Die Anmeldung hat gerade nicht geklappt. Bitte prüfe die Internetverbindung.");
+});
+g("lSenden").addEventListener("click", async () => {
+  const mail = g("lMail").value.trim().toLowerCase(); if (!mail) return warnung("Bitte trage zuerst oben deine E-Mail-Adresse ein.");
   g("lSenden").disabled = true; g("lSenden").textContent = "Wird gesendet …";
   let error = null;
   try { error = (await sb.auth.signInWithOtp({ email: mail, options: { emailRedirectTo: location.origin + location.pathname } })).error; } catch (x) { error = x; }
-  g("lSenden").disabled = false; g("lSenden").textContent = "Anmelde-Link schicken";
+  g("lSenden").disabled = false; g("lSenden").textContent = "Anmelde-Link per E-Mail";
   if (error){
     const zuViele = error.status === 429 || /rate limit|security purposes/i.test(error.message || "");
     g("lText").textContent = zuViele
-      ? "In dieser Stunde wurden schon zu viele Anmelde-Mails verschickt. Bitte nicht noch einmal tippen, sondern in etwa einer Stunde wieder versuchen. Schau auch im Postfach nach, ob schon eine Mail da ist."
+      ? "In dieser Stunde wurden schon zu viele Anmelde-Mails verschickt. Schneller geht es mit einem Einladungslink von Jenny."
       : "Der Link konnte nicht verschickt werden. Bitte prüfe die Internetverbindung und versuche es in ein paar Minuten noch einmal.";
-    g("lText").style.color = "var(--warn, #e0a030)";
+    g("lText").style.color = "var(--warn-ink)";
   }
   else zeige("Wir haben einen Anmelde-Link an " + mail + " geschickt. Öffne die E-Mail auf diesem Gerät und tippe auf den Link.", false, false);
 });
@@ -424,6 +475,18 @@ function zugaenge(){
   if (rolle === "chef"){
     const name = E("input", { type: "text", id: "zName", autocomplete: "off" }), mail = E("input", { type: "email", id: "zMail", autocomplete: "off" });
     const art = E("select", { id: "zRolle" }, E("option", { value: "pflege", text: "Pflegekraft" }), E("option", { value: "chef", text: "Verwalterin (darf alles)" }));
+    const linkBox = E("div", { class: "stack", hidden: "" });
+    const einladen = async m => {
+      status.textContent = "Link wird erstellt …"; linkBox.hidden = true;
+      let d; try { d = await ruf({ aktion: "erstellen", email: m.email }); } catch (x) { d = { fehler: "technik" }; }
+      if (d.fehler){ status.textContent = "Der Link konnte nicht erstellt werden. Bitte versuche es noch einmal."; return; }
+      const text = "Hallo" + (m.name ? " " + m.name : "") + ", hier ist dein Zugang zur Ani-App:\n" + location.origin + location.pathname + "#einladung=" + d.schluessel + "\nBitte öffne den Link und lege dein eigenes Passwort fest. Danach meldest du dich immer mit " + m.email + " und deinem Passwort an. Der Link gilt 7 Tage, nur für dich und nur einmal.";
+      const feld = E("textarea", { rows: "7", readonly: "", "aria-label": "Einladung für " + (m.name || m.email) }); feld.value = text;
+      linkBox.replaceChildren(E("div", { style: "font-weight:700", text: "Einladung für " + (m.name || m.email) }), feld, E("div", { class: "row" },
+        navigator.share ? E("button", { type: "button", class: "btn primary", text: "Teilen (WhatsApp …)", onclick: () => navigator.share({ text }).catch(() => {}) }) : null,
+        E("button", { type: "button", class: "btn", text: "Kopieren", onclick: async () => { try { await navigator.clipboard.writeText(text); } catch (x) { feld.select(); document.execCommand("copy"); } status.textContent = "Einladung kopiert."; } })));
+      linkBox.hidden = false; status.textContent = "Ein früherer Einladungslink für diese Person gilt jetzt nicht mehr."; linkBox.scrollIntoView({ block: "center" });
+    };
     const laden = async () => {
       const { data, error } = await sb.from("mitglieder").select("email,name,rolle").order("name");
       if (error){ status.textContent = "Die Zugänge konnten nicht geladen werden."; return; }
@@ -431,9 +494,9 @@ function zugaenge(){
         const weg = E("button", { type: "button", class: "btn sm danger", text: "Entfernen", onclick: async () => {
           if (!sicher){ sicher = true; weg.textContent = "Wirklich entfernen?"; return; }
           const r = await sb.from("mitglieder").delete().eq("email", m.email); status.textContent = r.error ? "Entfernen hat nicht geklappt." : m.email + " hat keinen Zugang mehr."; laden(); } });
-        return E("div", { class: "zugang" }, E("div", {}, E("div", { style: "font-weight:700", text: (m.name || "Ohne Name") + (m.rolle === "chef" ? " · Verwalterin" : "") }), E("div", { class: "small muted", text: m.email })), m.email === email ? null : weg); }));
+        return E("div", { class: "zugang" }, E("div", {}, E("div", { style: "font-weight:700", text: (m.name || "Ohne Name") + (m.rolle === "chef" ? " · Verwalterin" : "") }), E("div", { class: "small muted", text: m.email })), m.email === email ? null : E("div", { class: "row" }, E("button", { type: "button", class: "btn sm", text: "Einladungslink", onclick: () => einladen(m) }), weg)); }));
     };
-    karte.append(E("p", { style: "margin:0", text: "Wer hier steht, kann sich mit seiner E-Mail-Adresse anmelden. Schick der Person danach einfach die Adresse dieser Seite." }), liste,
+    karte.append(E("p", { style: "margin:0", text: "Wer hier steht, darf in die App. Tippe auf „Einladungslink“ und schick ihn der Person zum Beispiel per WhatsApp. Sie legt damit ihr eigenes Passwort fest. Das geht auch, wenn jemand das Passwort vergessen hat." }), linkBox, liste,
       E("label", { class: "f" }, "Name", name), E("label", { class: "f" }, "E-Mail-Adresse", mail), E("label", { class: "f" }, "Rolle", art),
       E("button", { type: "button", class: "btn primary", text: "Zugang hinzufügen", onclick: async () => {
         const m = mail.value.trim().toLowerCase(); if (!m || !m.includes("@")){ status.textContent = "Bitte eine E-Mail-Adresse eintragen."; return; }
@@ -441,6 +504,7 @@ function zugaenge(){
         status.textContent = r.error ? "Hinzufügen hat nicht geklappt." : m + " hat jetzt Zugang."; if (!r.error){ name.value = ""; mail.value = ""; } laden(); } }), status);
     laden();
   }
+  karte.append(E("button", { type: "button", class: "btn", text: "Passwort ändern", onclick: () => passwortForm("Lege hier dein neues Passwort fest.", true) }));
   karte.append(E("button", { type: "button", class: "btn", text: "Abmelden", onclick: () => sb.auth.signOut() }));
   g("v-assistent").append(karte);
 }
