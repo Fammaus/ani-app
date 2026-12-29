@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="fassung" content="3c58e019f9">
+<meta name="fassung" content="22a6757a34">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ani-App</title>
 <meta name="claude:search" content="Übergabe-App für ein Pflegeteam: Schichtübergaben zwischen Nachtdienst und Tagdienst schreiben, lesen und als übernommen bestätigen. Dazu Checklisten zum Abhaken, Materiallisten mit Bestand und Bestellmenge, Medikationsplan, Team und Lieferanten. Ein Dienstplan mit Tagdienst, Familienzeit und Nachtdienst prüft die Zeiten, schlägt aus Verfügbarkeiten einen Plan vor und lässt Dienste abgeben und übernehmen; ein Assistent zeigt, was noch fehlt. Alle Bereiche, Felder und Einträge lassen sich in der App ergänzen und ändern.">
@@ -1554,13 +1554,13 @@ function asTeile(t, hat){
 }
 /* TEILE-ENDE */
 const asNorm = t => String(t || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9:]+/g, " ").trim();
-function asZustand(z){ $("as").dataset.z = z; $("as-lage").textContent = {bereit:"Tipp auf mich und sprich", hoert:"Ich höre zu …", spricht:"Tipp auf mich, um mich zu stoppen"}[z]; $("as-mik").setAttribute("aria-pressed", String(z === "hoert")); }
+function asZustand(z){ $("as").dataset.z = z; $("as-lage").textContent = {bereit:AS.ton ? "Tipp auf mich und sprich" : "Meine Stimme ist aus. Schalte sie oben rechts ein.", hoert:"Ich höre zu …", spricht:"Tipp auf mich, um mich zu stoppen"}[z]; $("as-mik").setAttribute("aria-pressed", String(z === "hoert")); }
 function asStill(){ AS.lauf++; asMedienton(false); if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); for (const q of AS.toene) { q.onended = null; try { q.stop(); } catch(e){} } AS.toene = []; if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
-/* Nachts ist die Stimme von sich aus aus, damit niemand geweckt wird. Die Wahl wird je Tag und Nacht gemerkt. */
+/* Nachts ist die Stimme beim Pflegeteam von sich aus aus, damit niemand geweckt wird. Bei der Verwalterin ist sie immer an. Die Wahl wird je Tag und Nacht gemerkt. */
 const asTonKey = () => "assistent-stimme-" + (asNacht() ? "nacht" : "tag");
-function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v ? v === "an" : !asNacht(); asTonZeigen(); }
-function asTonZeigen(){ $("as-ton").textContent = AS.ton ? "Stimme an" : "Stimme aus"; $("as-ton").setAttribute("aria-pressed", String(AS.ton)); }
-$("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; if (AS.ton) asKlang(); try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (!AS.ton && $("as").dataset.z === "spricht"){ asStill(); asZustand("bereit"); } });
+function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v ? v === "an" : S.chef || !asNacht(); asTonZeigen(); }
+function asTonZeigen(){ $("as-ton").textContent = AS.ton ? "Stimme ist an" : "Stimme einschalten"; $("as-ton").setAttribute("aria-pressed", String(AS.ton)); }
+$("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; if (AS.ton) asKlang(); try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (AS.ton){ if ($("as").dataset.z === "bereit") asSagen($("as-satz").textContent); } else if ($("as").dataset.z !== "hoert"){ asStill(); asZustand("bereit"); } });
 /* iPhone: Im Stummmodus schweigt die Sprachausgabe. Eine lautlose Tonspur schaltet auf Medienton um, wie bei Musik. */
 function asMedienton(an){
   try { if (navigator.audioSession) navigator.audioSession.type = an ? "playback" : "auto"; } catch(e){}
