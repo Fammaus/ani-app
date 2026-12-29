@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="fassung" content="e1447eb751">
+<meta name="fassung" content="3c58e019f9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ani-App</title>
 <meta name="claude:search" content="Übergabe-App für ein Pflegeteam: Schichtübergaben zwischen Nachtdienst und Tagdienst schreiben, lesen und als übernommen bestätigen. Dazu Checklisten zum Abhaken, Materiallisten mit Bestand und Bestellmenge, Medikationsplan, Team und Lieferanten. Ein Dienstplan mit Tagdienst, Familienzeit und Nachtdienst prüft die Zeiten, schlägt aus Verfügbarkeiten einen Plan vor und lässt Dienste abgeben und übernehmen; ein Assistent zeigt, was noch fehlt. Alle Bereiche, Felder und Einträge lassen sich in der App ergänzen und ändern.">
@@ -395,6 +395,8 @@ const bereit = new Promise(r => { fertig = r; });
 window.claude = { use: n => n === "db" ? bereit : Promise.resolve(n === "user" ? { isOwner: async () => rolle === "chef" } : null) };
 if (!window.supabase){ zeige("Die Anmeldung konnte nicht geladen werden. Bitte die Internetverbindung prüfen und die Seite neu laden.", false, false); return; }
 const sb = window.supabase.createClient(PROJEKT, SCHLUESSEL);
+/* Aufnahmen der Assistenten-Stimme: nur für angemeldete Mitglieder lesbar */
+window.stimmeHolen = async name => { const { data, error } = await sb.storage.from("stimme").download(name); if (error) throw error; return data; };
 
 /* ---- Daten: alle Dokumente einer Sammlung im Speicher, Änderungen kommen live ---- */
 const lager = new Map(), geholt = new Map(), abos = new Set();
@@ -1519,7 +1521,7 @@ function dienstStart(db){
 
 /* ================= Sprechender Assistent =================
    Arbeitet ohne KI-Dienst: feste Befehle, führt durch den Ablauf, hakt ab, füllt die Übergabe aus. */
-const AS = {offen:false, hoert:null, frei:false, ton:true, lauf:0, rec:null, zurueck:null, vorher:null};
+const AS = {offen:false, hoert:null, frei:false, ton:true, lauf:0, rec:null, zurueck:null, vorher:null, toene:[], klang:null, paket:null};
 function asFigur(){
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 300 300"); s.setAttribute("class", "as-f"); s.setAttribute("aria-hidden", "true");
   s.innerHTML = '<g class="as-strahlen">' + Array.from({length:12}, (_, i) => '<path d="M136 44L150 8L164 44Z" fill="var(--ray)" stroke="var(--ray)" stroke-width="8" stroke-linejoin="round" transform="rotate(' + i * 30 + ' 150 150)"/>').join("") + '</g>' +
@@ -1536,15 +1538,29 @@ const asLicht = () => { $("assiBtn").classList.toggle("nacht", asNacht()); $("as
 asLicht(); setInterval(asLicht, 60000);
 
 /* ---- Sprache ---- */
+/* TEILE-ANFANG */
+const asLaut = t => t.replace(/(\d{1,2}):(\d{2})(\s*Uhr)?/g, (_, h, m) => Number(h) + " Uhr" + (m === "00" ? "" : " " + Number(m))).replace(/\s*–\s*/g, " bis ").replace(/\bca\.\s*/g, "gegen ").replace(/\bmind\.\s*/g, "mindestens ");
+const asKey = t => asLaut(String(t)).toLowerCase().replace(/[„“"]/g, "").replace(/\s+/g, " ").replace(/[.:,!?\s]+$/, "").trim();
+/* Zerlegt einen Text in vorhandene Aufnahmen. Fehlt ein Satz, steht dort null. */
+function asTeile(t, hat){
+  const aus = [];
+  for (const s of asLaut(t).match(/.+?(?:[.!?]+(?=\s|$)|$)/g) || []){
+    const k = asKey(s); if (!k) continue; if (hat(k)){ aus.push(k); continue; }
+    let i = -1, da = false;
+    while (!da && (i = s.indexOf(": ", i + 1)) >= 0){ const a = asKey(s.slice(0, i)), b = asKey(s.slice(i + 1)); if (hat(a) && hat(b)){ aus.push(a, b); da = true; } }
+    if (!da) aus.push(null);
+  }
+  return aus;
+}
+/* TEILE-ENDE */
 const asNorm = t => String(t || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9:]+/g, " ").trim();
-const asLaut = t => t.replace(/(\d{1,2}):(\d{2})(\s*Uhr)?/g, (_, h, m) => Number(h) + " Uhr" + (m === "00" ? "" : " " + Number(m))).replace(/–/g, " bis ");
 function asZustand(z){ $("as").dataset.z = z; $("as-lage").textContent = {bereit:"Tipp auf mich und sprich", hoert:"Ich höre zu …", spricht:"Tipp auf mich, um mich zu stoppen"}[z]; $("as-mik").setAttribute("aria-pressed", String(z === "hoert")); }
-function asStill(){ AS.lauf++; asMedienton(false); if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
+function asStill(){ AS.lauf++; asMedienton(false); if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); for (const q of AS.toene) { q.onended = null; try { q.stop(); } catch(e){} } AS.toene = []; if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
 /* Nachts ist die Stimme von sich aus aus, damit niemand geweckt wird. Die Wahl wird je Tag und Nacht gemerkt. */
 const asTonKey = () => "assistent-stimme-" + (asNacht() ? "nacht" : "tag");
 function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v ? v === "an" : !asNacht(); asTonZeigen(); }
 function asTonZeigen(){ $("as-ton").textContent = AS.ton ? "Stimme an" : "Stimme aus"; $("as-ton").setAttribute("aria-pressed", String(AS.ton)); }
-$("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (!AS.ton && $("as").dataset.z === "spricht"){ asStill(); asZustand("bereit"); } });
+$("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; if (AS.ton) asKlang(); try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (!AS.ton && $("as").dataset.z === "spricht"){ asStill(); asZustand("bereit"); } });
 /* iPhone: Im Stummmodus schweigt die Sprachausgabe. Eine lautlose Tonspur schaltet auf Medienton um, wie bei Musik. */
 function asMedienton(an){
   try { if (navigator.audioSession) navigator.audioSession.type = an ? "playback" : "auto"; } catch(e){}
@@ -1566,7 +1582,43 @@ function asStimmen(){
 }
 function asStimme(){ const l = asStimmen(); let w = null; try { w = localStorage.getItem("assistent-stimme-name"); } catch(e){} return l.find(v => v.voiceURI === w) || l[0] || null; }
 if (window.speechSynthesis) speechSynthesis.getVoices(); /* stößt das Laden der Stimmenliste an */
+/* Die Stimme der Sonne: fertige Aufnahmen aus dem geschützten Speicher. Einmal geladen, bleiben sie auf dem Gerät. */
+function asKlang(){ try { const K = window.AudioContext || window.webkitAudioContext; if (!AS.klang && K) AS.klang = new K(); if (AS.klang && AS.klang.state !== "running") AS.klang.resume().catch(() => {}); } catch(e){} }
+function asPaket(){
+  if (AS.paket) return AS.paket;
+  if (!window.stimmeHolen) return Promise.resolve(null);
+  const p = AS.paket = (async () => {
+    const v = JSON.parse(await (await window.stimmeHolen("sonne.json")).text()); let b = null, lager = null;
+    try { lager = await caches.open("sonne"); const x = await lager.match("/sonne/" + v.datei); if (x) b = await x.arrayBuffer(); } catch(e){}
+    if (!b || b.byteLength !== v.groesse){
+      b = await (await window.stimmeHolen(v.datei)).arrayBuffer(); if (b.byteLength !== v.groesse) throw new Error("Stimme unvollständig");
+      try { for (const k of await lager.keys()) await lager.delete(k); await lager.put("/sonne/" + v.datei, new Response(b.slice(0))); } catch(e){}
+    }
+    return {hat:k => Object.prototype.hasOwnProperty.call(v.teile, k), ton:k => AS.klang.decodeAudioData(b.slice(v.teile[k][0], v.teile[k][0] + v.teile[k][1]))};
+  })().catch(e => { console.warn("Stimme nicht geladen:", e && e.message); AS.paket = null; return null; });
+  return p;
+}
 function asSagen(t){
+  asStill(); const n = AS.lauf; $("as-satz").textContent = t;
+  if (!AS.ton || !window.stimmeHolen) return asGeraet(t);
+  asZustand("spricht"); asKlang(); asMedienton(true);
+  const fertig = () => { if (n !== AS.lauf || !AS.offen) return; AS.lauf++; AS.toene = []; asMedienton(false); asZustand("bereit"); if (AS.frei && AS.hoert) asHoeren(true); };
+  const warte = setTimeout(() => { if (n === AS.lauf) $("as-lage").textContent = "Ich hole kurz meine Stimme …"; }, 700);
+  (async () => {
+    const p = await asPaket(); clearTimeout(warte); if (n !== AS.lauf) return;
+    if (!p || !AS.klang) return asGeraet(t);
+    let l = asTeile(t, p.hat); const luecke = l.includes(null); l = l.filter(Boolean); if (luecke) l.push("schau bitte kurz auf den bildschirm");
+    const toene = []; for (const k of l) toene.push(await p.ton(k)); if (n !== AS.lauf) return;
+    if (AS.klang.state !== "running") await Promise.race([AS.klang.resume().catch(() => {}), new Promise(r => setTimeout(r, 1200))]);
+    if (n !== AS.lauf) return;
+    if (AS.klang.state !== "running" || !toene.length){ fertig(); if (AS.offen && $("as").dataset.z === "bereit") $("as-lage").textContent = asStumm(); return; }
+    asZustand("spricht"); let z = AS.klang.currentTime + .05;
+    AS.toene = toene.map((b, i) => { const q = AS.klang.createBufferSource(); q.buffer = b; q.connect(AS.klang.destination); q.start(z); z += b.duration + .12; if (i === toene.length - 1) q.onended = fertig; return q; });
+    setTimeout(fertig, (z - AS.klang.currentTime) * 1000 + 1500);
+  })().catch(() => { clearTimeout(warte); if (n === AS.lauf) asGeraet(t); });
+}
+/* Ersatz, falls die Aufnahmen nicht geladen werden können: die Stimme des Geräts */
+function asGeraet(t){
   asStill(); const n = AS.lauf; $("as-satz").textContent = t;
   const fertig = () => { if (n !== AS.lauf || !AS.offen) return; AS.lauf++; asMedienton(false); asZustand("bereit"); if (AS.frei && AS.hoert) asHoeren(true); };
   if (!AS.ton || !window.speechSynthesis){ asZustand("bereit"); setTimeout(fertig, 500); return; }
@@ -1586,7 +1638,7 @@ function asHoeren(auto){
   r.onend = () => { if (AS.rec !== r) return; AS.rec = null; if (t.trim()) asEingabe(t); else { AS.frei = false; asZustand("bereit"); $("as-satz").textContent = satz; $("as-lage").textContent = "Nichts gehört. Tipp auf mich und sprich."; } };
   asZustand("hoert"); try { r.start(); } catch(e){ AS.rec = null; geht("Das Zuhören klappt gerade nicht. Du kannst schreiben oder tippen."); }
 }
-function asTippen(){ if ($("as").dataset.z === "bereit"){ AS.frei = true; asHoeren(); } else { AS.frei = false; asStill(); asZustand("bereit"); } }
+function asTippen(){ asKlang(); if ($("as").dataset.z === "bereit"){ AS.frei = true; asHoeren(); } else { AS.frei = false; asStill(); asZustand("bereit"); } }
 $("as-figur").addEventListener("click", asTippen); $("as-mik").addEventListener("click", asTippen);
 $("as-form").addEventListener("submit", e => { e.preventDefault(); const t = $("as-text").value; $("as-text").value = ""; AS.frei = false; asEingabe(t); });
 function asEingabe(t){
@@ -1607,14 +1659,15 @@ function asZeige(o){
 }
 const asChips = () => [[asNacht() ? "Führ mich durch die Nacht" : "Führ mich durch den Tag", asRundeStart], ["Was ist noch offen?", asOffen], ["Übergabe ausfüllen", asUebergabe], ["Wer hat Dienst?", asWer], ["Was kann ich sagen?", asHilfe], ["Stimme und Ton", asTonHilfe],
   S.chef ? ["Offene Aufgaben und Zugänge", asVerwaltung] : ["Anmeldung und Passwort", asVerwaltung]];
+const asOffenSatz = (n, spaet) => !n ? "Alles ist erledigt. Super!" : (n === 1 ? "Noch 1 Punkt ist offen." : "Noch " + n + " Punkte sind offen.") + (spaet ? " " + spaet + (spaet === 1 ? " davon ist überfällig." : " davon sind überfällig.") : "");
 const asStart = satz => asZeige({satz, chips:asChips()});
 const asDarf = () => S.frisch.a && (S.chef || S.ablauf.frei) && !(S.ablauf.ab && ablJetzt()[0] < S.ablauf.ab);
 function asOeffnen(){
-  AS.offen = true; AS.frei = false; AS.zurueck = null; AS.vorher = document.activeElement; $("as").hidden = false; $("as-gesagt").hidden = true; asLicht(); asTonLaden();
+  AS.offen = true; AS.frei = false; AS.zurueck = null; AS.vorher = document.activeElement; $("as").hidden = false; $("as-gesagt").hidden = true; asLicht(); asTonLaden(); if (AS.ton) asKlang();
   for (const x of document.querySelectorAll("body > header, body > main, body > nav")) x.inert = true;
   $("as-figur").focus({preventScroll:true});
   const [iso, s] = ablJetzt(), wer = ablWer(iso, s), st = asDarf() ? ablStand(iso, s) : null;
-  asStart("Hallo" + (wer ? " " + wer.split(" ")[0] : "") + "! " + (st && st.alle ? st.ok + " von " + st.alle + " Punkten sind erledigt" + (st.spaet ? ", " + st.spaet + " überfällig." : ".") : "Was soll ich für dich erledigen?"));
+  asStart("Hallo" + (wer ? " " + wer.split(" ")[0] : "") + "! " + (st && st.alle ? asOffenSatz(st.alle - st.ok, st.spaet) : "Was soll ich für dich erledigen?"));
 }
 function asSchliessen(){
   asStill(); AS.offen = false; AS.frei = false; AS.hoert = null; $("as").hidden = true;
@@ -1629,15 +1682,15 @@ function asVerwaltung(){ asSchliessen(); geheZu({tab:"assistent"}); }
 
 $("as").addEventListener("focusin", e => { if (e.target.matches("input,textarea") && $("as").dataset.z === "hoert"){ AS.frei = false; asStill(); asZustand("bereit"); } });
 function asTonHilfe(){
-  const test = () => { AS.ton = true; try { localStorage.setItem(asTonKey(), "an"); } catch(e){} asTonZeigen(); asSagen("Hallo, hier bin ich. So klinge ich jetzt."); };
+  const test = () => { AS.ton = true; try { localStorage.setItem(asTonKey(), "an"); } catch(e){} asTonZeigen(); asSagen("Hallo, hier bin ich."); };
   const l = asInClaude() ? ["Du hast die Ani-App in der Claude-App geöffnet. Dort sind Ton und Mikrofon gesperrt.", "Öffne fammaus.github.io/ani-app in Safari oder Chrome."]
     : [asIphone() ? "Mach das iPhone mit der Taste an der Seite lauter, während ich spreche." : "Prüfe die Lautstärke.", asIphone() ? "Schalte den Stummmodus aus: im Kontrollzentrum auf die Glocke tippen oder den Schalter an der Seite umlegen." : "Prüfe, ob dieser Tab stummgeschaltet ist.", "Prüfe, ob Kopfhörer oder ein Bluetooth-Lautsprecher verbunden sind.",
       asFremd() ? "Öffne die App in Safari. Nur dort kann ich dir auf dem iPhone sicher zuhören." : asIphone() ? "Wenn ich dich nicht höre: in den Einstellungen unter Allgemein, Tastatur die Diktierfunktion einschalten und in Safari das Mikrofon erlauben." : "Wenn ich dich nicht höre: im Browser das Mikrofon für diese Seite erlauben."];
   const st = asStimmen(), jetzt = asStimme();
-  if (asIphone()) l.push("Schönere Stimmen lädst du in den iPhone-Einstellungen unter Bedienungshilfen bei den gesprochenen Inhalten: Stimmen, Deutsch. Danach die App neu öffnen.");
-  asZeige({satz:"Hallo, hier bin ich. Gefällt dir meine Stimme?", titel:"Stimme und Ton", inhalt:[
-      st.length ? el("label", {class:"f"}, "Meine Stimme", (() => { const s = el("select", {id:"as-stimme", onchange:e => { try { localStorage.setItem("assistent-stimme-name", e.target.value); } catch(x){} test(); }}, st.map(v => el("option", {value:v.voiceURI, text:v.name.replace(/\s*\(Deutsch.*?\)\)?/, "")}))); s.value = jetzt.voiceURI; return s; })()) : null,
-      st.length === 1 ? el("p", {class:"small muted", text:"Auf diesem Gerät gibt es nur diese eine deutsche Stimme."}) : null,
+  if (asIphone() && !window.stimmeHolen) l.push("Schönere Stimmen lädst du in den iPhone-Einstellungen unter Bedienungshilfen bei den gesprochenen Inhalten: Stimmen, Deutsch. Danach die App neu öffnen.");
+  asZeige({satz:"Hallo, hier bin ich.", titel:"Stimme und Ton", inhalt:[
+      !window.stimmeHolen && st.length ? el("label", {class:"f"}, "Meine Stimme", (() => { const s = el("select", {id:"as-stimme", onchange:e => { try { localStorage.setItem("assistent-stimme-name", e.target.value); } catch(x){} test(); }}, st.map(v => el("option", {value:v.voiceURI, text:v.name.replace(/\s*\(Deutsch.*?\)\)?/, "")}))); s.value = jetzt.voiceURI; return s; })()) : null,
+      !window.stimmeHolen && st.length === 1 ? el("p", {class:"small muted", text:"Auf diesem Gerät gibt es nur diese eine deutsche Stimme."}) : null,
       el("p", {style:"font-weight:700", text:"Wenn du mich nicht hörst"}), el("ul", {class:"as-liste"}, l.map(t => el("li", {text:t})))],
     knoepfe:[asInClaude() ? null : ["Stimme testen", "primary", test], ["Zurück", "", () => asStart("Was soll ich für dich erledigen?")]]});
 }
@@ -1662,7 +1715,7 @@ function asSuche(text, liste, name){
 }
 
 /* ---- Ablauf ---- */
-const asMed = p => /medik|salbut|movicol|tropfen|tablette/i.test(p.name);
+const asMed = p => /medik|salbut|movicol|tropfen|tablette/i.test(p.name) && !/bestellung|bestand|liste/i.test(p.name);
 const asZeit = (p, iso, s) => { const h = hakenDoc(iso, s); return h && h.kiga && p.zKiga ? p.zKiga : p.z || ""; };
 const asOffenePunkte = (iso, s) => { const h = hakenDoc(iso, s); return ablPunkte(iso, s).filter(p => !(h && h.p && h.p[p.id])); };
 const asLabel = (p, iso, s) => p.name.replace(/\s*\(.*?\)/g, "") + (/\d/.test(asZeit(p, iso, s)) ? ", " + asZeit(p, iso, s).replace(/\s*\(.*?\)/g, "") : "");
@@ -1726,7 +1779,7 @@ function asRunde(iso, s, alles){
     if (!AS.offen) return;
     const p = holen()[0]; if (p) return zeig(p, davor);
     const rest = asOffenePunkte(iso, s), auf = asDran(iso, s), dann = rest.filter(x => !weg.has(x.id)).sort((a, b) => auf.get(a.id) - auf.get(b.id))[0];
-    asZeige({satz:(davor || "") + (!rest.length ? "Alles ist erledigt. Super!" : dann ? "Gerade ist nichts weiter dran. Als Nächstes kommt: " + asLabel(dann, iso, s) + "." : "Das waren alle. " + rest.length + (rest.length === 1 ? " Punkt bleibt" : " Punkte bleiben") + " für später."),
+    asZeige({satz:(davor || "") + (!rest.length ? "Alles ist erledigt. Super!" : dann ? "Gerade ist nichts weiter dran. Als Nächstes kommt: " + asLabel(dann, iso, s) + "." : "Das waren alle. " + asOffenSatz(rest.length, 0)),
       titel:rest.length ? "Noch offen: " + rest.length : "Geschafft", knoepfe:[rest.length ? ["Alle offenen durchgehen", "primary", () => asRunde(iso, s, true)] : ["Übergabe ausfüllen", "primary", asUebergabe], AS.zurueck ? ["Letztes zurücknehmen", "", undo] : null], chips:asChips()});
   };
   naechster("");
@@ -1735,7 +1788,7 @@ function asOffen(){
   if (!asDarf()) return asStart("Der Ablauf ist hier gerade nicht verfügbar.");
   const [iso, s] = ablJetzt(), l = asOffenePunkte(iso, s), h = hakenDoc(iso, s), spaet = p => +ablBis(p, iso, s, h && h.kiga) + KULANZ < Date.now(), n = l.filter(spaet).length;
   if (!l.length) return asStart("In dieser Schicht ist nichts mehr offen.");
-  asZeige({satz:(l.length === 1 ? "Ein Punkt ist" : l.length + " Punkte sind") + " noch offen" + (n ? ", davon " + n + " überfällig." : "."), titel:"Noch offen",
+  asZeige({satz:asOffenSatz(l.length, n), titel:"Noch offen",
     inhalt:[el("ul", {class:"as-liste"}, l.map(p => el("li", {}, el("span", {text:p.name}), el("b", {class:spaet(p) ? "warnz" : "small", text:spaet(p) ? "überfällig" : asZeit(p, iso, s)}))))],
     knoepfe:[["Alle durchgehen", "primary", () => asName(() => asRunde(iso, s, true))]], chips:asChips()});
 }
@@ -1792,7 +1845,7 @@ function asBestand(t){
   const vor = idx.find(i => /^(packung|stueck|karton|flasche|rolle|dose|mal$)/.test(w[i + 1] || "")), n = z[vor != null ? vor : idx[idx.length - 1]];
   const mat = S.bereiche.filter(b => b.gruppe === "material").map(b => b.id), l = asSuche(t, S.eintraege.filter(e => mat.includes(e.b)), e => (e.w && e.w.name) || ""); if (!l.length) return false;
   const frag = e => { const alt = zahl(e.w.bestand), setze = v => schreiben(e.id, () => eref(e).update({w:{bestand:v}}));
-    const tun = async () => { if (!await setze(n)) return asStart("Das konnte ich nicht speichern."); asZeige({satz:"Eingetragen. Der Bestand ist jetzt " + n + ".", chips:[["Rückgängig", async () => asStart(await setze(alt) ? "Zurückgenommen." : "Das konnte ich nicht zurücknehmen.")], ...asChips()]}); };
+    const tun = async () => { if (!await setze(n)) return asStart("Das konnte ich nicht speichern."); asZeige({satz:"Eingetragen.", titel:"Bestand jetzt: " + n, chips:[["Rückgängig", async () => asStart(await setze(alt) ? "Zurückgenommen." : "Das konnte ich nicht zurücknehmen.")], ...asChips()]}); };
     asZeige({satz:"Soll ich den Bestand auf " + n + " setzen?", titel:e.w.name, inhalt:[el("ul", {class:"as-liste"}, el("li", {}, el("span", {text:"Bisher"}), el("b", {text:alt == null ? "nicht gezählt" : String(alt)})), el("li", {}, el("span", {text:"Neu"}), el("b", {text:String(n)})))],
       knoepfe:[["Ja, eintragen", "primary", tun], ["Nein", "", () => asStart("In Ordnung, nichts geändert.")]], hoert:x => asJa(asNorm(x)) ? tun() : asStart("In Ordnung, nichts geändert.")}); };
   if (l.length === 1) frag(l[0]); else asZeige({satz:"Welchen Artikel meinst du?", chips:[...l.slice(0, 8).map(e => [e.w.name, () => frag(e)]), ["Keinen davon", () => asStart("In Ordnung, nichts geändert.")]]});
@@ -1803,7 +1856,7 @@ function asCheckliste(b){
   const zeig = davor => {
     if (!AS.offen) return;
     const alle = eintraegeVon(b), e = alle.find(x => !x.ok && !weg.has(x.id)), ok = alle.filter(x => x.ok).length;
-    if (!e) return asZeige({satz:(davor || "") + (ok === alle.length ? b.name + " ist vollständig." : alle.length - ok + (alle.length - ok === 1 ? " Punkt fehlt" : " Punkte fehlen") + " noch in " + b.name + "."), chips:[["Liste ansehen", () => { asSchliessen(); geheZu({tab:b.gruppe, sel:b.id}); }], ...asChips()]});
+    if (!e) return asZeige({satz:(davor || "") + (ok === alle.length ? b.name + " ist vollständig." : (alle.length - ok === 1 ? "In der Liste fehlt noch 1 Punkt." : "In der Liste fehlen noch " + (alle.length - ok) + " Punkte.")), chips:[["Liste ansehen", () => { asSchliessen(); geheZu({tab:b.gruppe, sel:b.id}); }], ...asChips()]});
     const w = e.w || {}, name = w[tk] || "Eintrag", da = async () => { if (await schreiben(e.id, () => eref(e).update({ok:true}))) zeig(""); else asStart("Das konnte ich nicht speichern."); }, nein = () => { weg.add(e.id); zeig(""); };
     asZeige({satz:(davor || "") + name + (w.menge ? ", " + w.menge : "") + "?", titel:name, inhalt:[el("p", {class:"muted", text:[w.bereich, w.menge, w.hinweis].filter(Boolean).join(" · ")}), el("p", {class:"small muted", text:b.name + ": " + ok + " von " + alle.length + " abgehakt"})],
       knoepfe:[["Ist da", "primary", da], ["Fehlt", "", nein]], chips:[["Beenden", () => asStart("In Ordnung.")]],
