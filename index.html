@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="fassung" content="a4b6a0ef47">
+<meta name="fassung" content="e1447eb751">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ani-App</title>
 <meta name="claude:search" content="Übergabe-App für ein Pflegeteam: Schichtübergaben zwischen Nachtdienst und Tagdienst schreiben, lesen und als übernommen bestätigen. Dazu Checklisten zum Abhaken, Materiallisten mit Bestand und Bestellmenge, Medikationsplan, Team und Lieferanten. Ein Dienstplan mit Tagdienst, Familienzeit und Nachtdienst prüft die Zeiten, schlägt aus Verfügbarkeiten einen Plan vor und lässt Dienste abgeben und übernehmen; ein Assistent zeigt, was noch fehlt. Alle Bereiche, Felder und Einträge lassen sich in der App ergänzen und ändern.">
@@ -181,7 +181,7 @@ dialog .df{padding:12px 18px 16px;display:flex;gap:8px;flex-wrap:wrap;justify-co
 #as-chips button{border:0;background:var(--hill2);color:#fff;border-radius:14px;padding:10px 16px;min-height:48px;text-align:left;font-weight:700}
 #as-karte{background:var(--surface);color:var(--text);border-radius:18px;padding:16px;display:grid;gap:12px}
 #as-karte>*{min-width:0}#as-karte h2{overflow-wrap:anywhere}#as-karte p{margin:0}
-#as-karte textarea,#as-karte input{background:var(--surface);color:var(--text)}
+#as-karte textarea,#as-karte input,#as-karte select{background:var(--surface);color:var(--text)}
 #as-karte .btn{background:var(--surface)}#as-karte .btn.primary{background:var(--accent)}#as-karte .btn.quiet{background:none}
 .as-kn{display:flex;gap:8px;flex-wrap:wrap}.as-kn .btn{flex:1 1 128px;min-height:50px}
 .as-liste{list-style:none;margin:0;padding:0;max-height:38vh;overflow-y:auto}
@@ -506,6 +506,7 @@ async function pruefe(session){
   const { data, error } = await sb.from("mitglieder").select("rolle,name").eq("email", email).maybeSingle();
   if (error) return zeige("Die Anmeldung konnte gerade nicht geprüft werden. Bitte die Seite neu laden.", false, true);
   if (!data) return zeige("Für " + email + " ist noch kein Zugang eingerichtet. Bitte wende dich an Jenny.", false, true);
+  if (drin) return; /* zwei Anmelde-Ereignisse kurz hintereinander */
   rolle = data.rolle; drin = true; g("login").hidden = true; live(); fertig(DB); zugaenge();
   if (!(session.user.user_metadata || {}).hat_passwort) passwortForm("Lege dir ein eigenes Passwort fest. Damit kannst du dich künftig jederzeit anmelden, ohne auf eine E-Mail zu warten.", true);
 }
@@ -1538,29 +1539,50 @@ asLicht(); setInterval(asLicht, 60000);
 const asNorm = t => String(t || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9:]+/g, " ").trim();
 const asLaut = t => t.replace(/(\d{1,2}):(\d{2})(\s*Uhr)?/g, (_, h, m) => Number(h) + " Uhr" + (m === "00" ? "" : " " + Number(m))).replace(/–/g, " bis ");
 function asZustand(z){ $("as").dataset.z = z; $("as-lage").textContent = {bereit:"Tipp auf mich und sprich", hoert:"Ich höre zu …", spricht:"Tipp auf mich, um mich zu stoppen"}[z]; $("as-mik").setAttribute("aria-pressed", String(z === "hoert")); }
-function asStill(){ AS.lauf++; if (window.speechSynthesis) speechSynthesis.cancel(); if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
+function asStill(){ AS.lauf++; asMedienton(false); if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
 /* Nachts ist die Stimme von sich aus aus, damit niemand geweckt wird. Die Wahl wird je Tag und Nacht gemerkt. */
 const asTonKey = () => "assistent-stimme-" + (asNacht() ? "nacht" : "tag");
 function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v ? v === "an" : !asNacht(); asTonZeigen(); }
 function asTonZeigen(){ $("as-ton").textContent = AS.ton ? "Stimme an" : "Stimme aus"; $("as-ton").setAttribute("aria-pressed", String(AS.ton)); }
 $("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (!AS.ton && $("as").dataset.z === "spricht"){ asStill(); asZustand("bereit"); } });
+/* iPhone: Im Stummmodus schweigt die Sprachausgabe. Eine lautlose Tonspur schaltet auf Medienton um, wie bei Musik. */
+function asMedienton(an){
+  try { if (navigator.audioSession) navigator.audioSession.type = an ? "playback" : "auto"; } catch(e){}
+  try {
+    if (!AS.spur){ if (!an) return; const n = 4000, b = new Uint8Array(44 + n).fill(128), d = new DataView(b.buffer), s = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });
+      s(0, "RIFF"); d.setUint32(4, 36 + n, true); s(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); s(36, "data"); d.setUint32(40, n, true);
+      AS.spur = new Audio(URL.createObjectURL(new Blob([b], {type:"audio/wav"}))); AS.spur.loop = true; }
+    if (an) AS.spur.play().catch(() => {}); else AS.spur.pause();
+  } catch(e){}
+}
+const asInClaude = () => /\bClaude\//.test(navigator.userAgent), asIphone = () => /iPhone|iPad/.test(navigator.userAgent), asFremd = () => asIphone() && /CriOS|FxiOS|EdgiOS|Ecosia|GSA\//.test(navigator.userAgent);
+const asStumm = () => asInClaude() ? "In der Claude-App ist der Ton gesperrt. Öffne die Ani-App in Safari oder Chrome." : "Ich konnte gerade nicht sprechen. Tipp unten auf „Stimme und Ton“.";
+/* Nur Stimmen, die auf dem Gerät selbst laufen: Texte über Ani gehen nicht an einen Sprachdienst. Beste zuerst. */
+const AS_SPASS = /^(Eddy|Flo|Grandma|Grandpa|Oma|Opa|Reed|Rocko|Sandy|Shelley)\b/i;
+function asStimmen(){
+  if (!window.speechSynthesis) return [];
+  const g = v => /premium|siri|natural/i.test(v.name + v.voiceURI) ? 0 : /enhanced|erweitert/i.test(v.name + v.voiceURI) ? 1 : /anna|compact/i.test(v.name + v.voiceURI) ? 3 : 2;
+  return speechSynthesis.getVoices().filter(v => /^de/i.test(v.lang) && v.localService && !AS_SPASS.test(v.name)).sort((a, b) => g(a) - g(b));
+}
+function asStimme(){ const l = asStimmen(); let w = null; try { w = localStorage.getItem("assistent-stimme-name"); } catch(e){} return l.find(v => v.voiceURI === w) || l[0] || null; }
+if (window.speechSynthesis) speechSynthesis.getVoices(); /* stößt das Laden der Stimmenliste an */
 function asSagen(t){
   asStill(); const n = AS.lauf; $("as-satz").textContent = t;
-  const fertig = () => { if (n !== AS.lauf || !AS.offen) return; AS.lauf++; asZustand("bereit"); if (AS.frei && AS.hoert) asHoeren(); };
+  const fertig = () => { if (n !== AS.lauf || !AS.offen) return; AS.lauf++; asMedienton(false); asZustand("bereit"); if (AS.frei && AS.hoert) asHoeren(true); };
   if (!AS.ton || !window.speechSynthesis){ asZustand("bereit"); setTimeout(fertig, 500); return; }
   asZustand("spricht");
-  const u = new SpeechSynthesisUtterance(asLaut(t)), v = speechSynthesis.getVoices().filter(x => /^de/i.test(x.lang)); u.lang = "de-DE";
-  const stimme = v.find(x => /premium|enhanced|erweitert/i.test(x.name)) || v.find(x => /anna|petra|google/i.test(x.name)) || v[0]; if (stimme) u.voice = stimme;
-  AS.u = u; u.onend = u.onerror = fertig; speechSynthesis.speak(u); setTimeout(fertig, 2500 + t.length * 110);
+  const u = new SpeechSynthesisUtterance(asLaut(t)), stimme = asStimme(); u.lang = "de-DE"; if (stimme) u.voice = stimme;
+    let los = false; const zuEnde = () => { if (n !== AS.lauf) return; fertig(); if (!los && AS.offen && $("as").dataset.z === "bereit") $("as-lage").textContent = asStumm(); };
+  AS.u = u; u.onstart = () => { los = true; }; u.onend = u.onerror = zuEnde; asMedienton(true); speechSynthesis.resume(); speechSynthesis.speak(u); setTimeout(() => { if (!los) zuEnde(); }, 4000); setTimeout(fertig, 4000 + t.length * 130);
 }
-function asHoeren(){
+function asHoeren(auto){
   asStill(); const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
   const geht = t => { AS.frei = false; asZustand("bereit"); $("as-lage").textContent = t; };
-  if (!Erkennung) return geht("Dieser Browser kann nicht zuhören. Nimm das Mikrofon auf der Tastatur.");
+  if (!Erkennung) return geht(asFremd() ? "In diesem Browser kann ich dich nicht hören. Öffne die App in Safari." : "Dieser Browser kann nicht zuhören. Nimm das Mikrofon auf der Tastatur.");
   const r = AS.rec = new Erkennung(), satz = $("as-satz").textContent; let t = "";
   r.lang = "de-DE"; r.interimResults = true;
   r.onresult = e => { if (AS.rec !== r) return; t = [...e.results].map(x => x[0].transcript).join(""); $("as-gesagt").textContent = t; $("as-gesagt").hidden = false; };
-  r.onerror = e => { if (AS.rec !== r) return; if (e.error === "no-speech" || e.error === "aborted") return; AS.rec = null; geht(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Das Mikrofon ist nicht erlaubt. Du kannst schreiben oder tippen." : "Das Zuhören klappt gerade nicht. Du kannst schreiben oder tippen."); };
+  r.onerror = e => { if (AS.rec !== r) return; if (e.error === "no-speech" || e.error === "aborted") return; AS.rec = null; geht(e.error === "not-allowed" || e.error === "service-not-allowed" ? (auto ? "Tipp auf mich und sprich" : asInClaude() ? "In der Claude-App ist das Mikrofon gesperrt. Öffne die Ani-App in Safari oder Chrome." : asFremd() ? "In diesem Browser kann ich dich nicht hören. Öffne die App in Safari." : "Das Mikrofon ist nicht erlaubt. Tipp unten auf „Stimme und Ton“.") : "Das Zuhören klappt gerade nicht. Du kannst schreiben oder tippen."); };
   r.onend = () => { if (AS.rec !== r) return; AS.rec = null; if (t.trim()) asEingabe(t); else { AS.frei = false; asZustand("bereit"); $("as-satz").textContent = satz; $("as-lage").textContent = "Nichts gehört. Tipp auf mich und sprich."; } };
   asZustand("hoert"); try { r.start(); } catch(e){ AS.rec = null; geht("Das Zuhören klappt gerade nicht. Du kannst schreiben oder tippen."); }
 }
@@ -1577,13 +1599,13 @@ function asEingabe(t){
 /* o: satz, titel, inhalt[], knoepfe[[Text, Klasse, Funktion]], chips[[Text, Funktion]], hoert(Text) */
 function asZeige(o){
   AS.hoert = o.hoert || asBefehl;
-  const tun = fn => () => { AS.frei = false; $("as-gesagt").hidden = true; fn(); };
+  const tun = fn => () => { $("as-gesagt").hidden = true; fn(); };
   const k = $("as-karte"); k.hidden = !o.titel;
   if (o.titel) k.replaceChildren(el("h2", {text:o.titel}), ...(o.inhalt || []).filter(Boolean), ...(o.knoepfe && o.knoepfe.length ? [el("div", {class:"as-kn"}, o.knoepfe.filter(Boolean).map(([t, c, fn]) => knopf(t, c, tun(fn))))] : []));
   $("as-chips").replaceChildren(...(o.chips || []).filter(Boolean).map(([t, fn]) => el("button", {type:"button", text:t, onclick:tun(fn)})));
   $("as").scrollTop = 0; asSagen(o.satz);
 }
-const asChips = () => [[asNacht() ? "Führ mich durch die Nacht" : "Führ mich durch den Tag", asRundeStart], ["Was ist noch offen?", asOffen], ["Übergabe ausfüllen", asUebergabe], ["Wer hat Dienst?", asWer], ["Was kann ich sagen?", asHilfe],
+const asChips = () => [[asNacht() ? "Führ mich durch die Nacht" : "Führ mich durch den Tag", asRundeStart], ["Was ist noch offen?", asOffen], ["Übergabe ausfüllen", asUebergabe], ["Wer hat Dienst?", asWer], ["Was kann ich sagen?", asHilfe], ["Stimme und Ton", asTonHilfe],
   S.chef ? ["Offene Aufgaben und Zugänge", asVerwaltung] : ["Anmeldung und Passwort", asVerwaltung]];
 const asStart = satz => asZeige({satz, chips:asChips()});
 const asDarf = () => S.frisch.a && (S.chef || S.ablauf.frei) && !(S.ablauf.ab && ablJetzt()[0] < S.ablauf.ab);
@@ -1604,6 +1626,21 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && AS.offen &
 document.addEventListener("visibilitychange", () => { if (document.hidden && AS.offen){ AS.frei = false; asStill(); asZustand("bereit"); } });
 $("assiBtn").addEventListener("click", asOeffnen);
 function asVerwaltung(){ asSchliessen(); geheZu({tab:"assistent"}); }
+
+$("as").addEventListener("focusin", e => { if (e.target.matches("input,textarea") && $("as").dataset.z === "hoert"){ AS.frei = false; asStill(); asZustand("bereit"); } });
+function asTonHilfe(){
+  const test = () => { AS.ton = true; try { localStorage.setItem(asTonKey(), "an"); } catch(e){} asTonZeigen(); asSagen("Hallo, hier bin ich. So klinge ich jetzt."); };
+  const l = asInClaude() ? ["Du hast die Ani-App in der Claude-App geöffnet. Dort sind Ton und Mikrofon gesperrt.", "Öffne fammaus.github.io/ani-app in Safari oder Chrome."]
+    : [asIphone() ? "Mach das iPhone mit der Taste an der Seite lauter, während ich spreche." : "Prüfe die Lautstärke.", asIphone() ? "Schalte den Stummmodus aus: im Kontrollzentrum auf die Glocke tippen oder den Schalter an der Seite umlegen." : "Prüfe, ob dieser Tab stummgeschaltet ist.", "Prüfe, ob Kopfhörer oder ein Bluetooth-Lautsprecher verbunden sind.",
+      asFremd() ? "Öffne die App in Safari. Nur dort kann ich dir auf dem iPhone sicher zuhören." : asIphone() ? "Wenn ich dich nicht höre: in den Einstellungen unter Allgemein, Tastatur die Diktierfunktion einschalten und in Safari das Mikrofon erlauben." : "Wenn ich dich nicht höre: im Browser das Mikrofon für diese Seite erlauben."];
+  const st = asStimmen(), jetzt = asStimme();
+  if (asIphone()) l.push("Schönere Stimmen lädst du in den iPhone-Einstellungen unter Bedienungshilfen bei den gesprochenen Inhalten: Stimmen, Deutsch. Danach die App neu öffnen.");
+  asZeige({satz:"Hallo, hier bin ich. Gefällt dir meine Stimme?", titel:"Stimme und Ton", inhalt:[
+      st.length ? el("label", {class:"f"}, "Meine Stimme", (() => { const s = el("select", {id:"as-stimme", onchange:e => { try { localStorage.setItem("assistent-stimme-name", e.target.value); } catch(x){} test(); }}, st.map(v => el("option", {value:v.voiceURI, text:v.name.replace(/\s*\(Deutsch.*?\)\)?/, "")}))); s.value = jetzt.voiceURI; return s; })()) : null,
+      st.length === 1 ? el("p", {class:"small muted", text:"Auf diesem Gerät gibt es nur diese eine deutsche Stimme."}) : null,
+      el("p", {style:"font-weight:700", text:"Wenn du mich nicht hörst"}), el("ul", {class:"as-liste"}, l.map(t => el("li", {text:t})))],
+    knoepfe:[asInClaude() ? null : ["Stimme testen", "primary", test], ["Zurück", "", () => asStart("Was soll ich für dich erledigen?")]]});
+}
 
 /* ---- Verstehen ---- */
 const AS_RE = {
