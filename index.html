@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="fassung" content="22a6757a34">
+<meta name="fassung" content="1af68639f4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ani-App</title>
 <meta name="claude:search" content="Übergabe-App für ein Pflegeteam: Schichtübergaben zwischen Nachtdienst und Tagdienst schreiben, lesen und als übernommen bestätigen. Dazu Checklisten zum Abhaken, Materiallisten mit Bestand und Bestellmenge, Medikationsplan, Team und Lieferanten. Ein Dienstplan mit Tagdienst, Familienzeit und Nachtdienst prüft die Zeiten, schlägt aus Verfügbarkeiten einen Plan vor und lässt Dienste abgeben und übernehmen; ein Assistent zeigt, was noch fehlt. Alle Bereiche, Felder und Einträge lassen sich in der App ergänzen und ändern.">
@@ -1107,7 +1107,7 @@ function renderAblauf(){
   $("aTitel").textContent = fmtTag(iso) + (iso === heuteISO() ? " · heute" : "");
   $("aZurueck").disabled = !!(S.ablauf.ab && iso <= S.ablauf.ab); $("aHeute").hidden = iso === jIso;
   const schalter = (feld, text) => el("label", {class:"row small"}, el("input", {type:"checkbox", checked:!!S.ablauf[feld], style:"width:22px;height:22px", onchange:ev => ablSpeichern({[feld]:ev.target.checked})}), text);
-  $("aBloecke").replaceChildren(...(S.frisch.a ? [ablBlock(iso, "tag"), ablBlock(iso, "nacht"),
+  $("aBloecke").replaceChildren(...(S.frisch.a ? [kanKarte(), ablBlock(iso, "tag"), ablBlock(iso, "nacht"),
     S.chef ? schalter("frei", "Ablauf für das Pflegeteam sichtbar") : null,
     S.chef ? schalter("erinnern", "Nachricht auf mein Handy, wenn etwas überfällig ist") : null].filter(Boolean) : [el("div", {class:"leer", text:"Ablauf wird geladen …"})]));
 }
@@ -1501,6 +1501,42 @@ $("sNeu").addEventListener("click", () => stempelDialog(null));
 $("sName").addEventListener("input", e => { S.ich = e.target.value; try { localStorage.setItem("mein-name", S.ich); } catch(x){} });
 setInterval(() => { if (S.tab === "dienst" && S.dsub === "stempel") stempelJetzt(); }, 20000);
 
+/* ---------- Kanülenwechsel: alle 7 Tage ab dem letzten Wechsel, geht im Tagdienst von selbst auf ---------- */
+let kanSpaeter = 0;
+const kanFaellig = () => S.kan && S.kan.datum ? addTage(S.kan.datum, S.kan.alle || 7) : null;
+const kanTage = f => Math.round((new Date(heuteISO() + "T12:00:00") - new Date(f + "T12:00:00")) / 864e5);
+const kanTag = iso => new Date(iso + "T12:00:00").toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long"});
+const kanStand = f => { const n = kanTage(f); return n > 1 ? "seit " + n + " Tagen fällig" : n === 1 ? "seit gestern fällig" : n === 0 ? "heute fällig" : n === -1 ? "morgen" : "in " + -n + " Tagen"; };
+function kanPruefen(){
+  const f = kanFaellig();
+  if (!f || !S.frisch.a || !S.frisch.d || kanTage(f) < 0 || ablJetzt()[1] !== "tag" || document.hidden || dlg.open || AS.offen || Date.now() < kanSpaeter) return;
+  const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  kanDialog(true);
+}
+function kanDialog(auto){
+  const f = kanFaellig(), heute = heuteISO(), spaet = f && kanTage(f) > 0;
+  const wer = el("input", {type:"text", id:"kan-wer", list:"teamListe", autocomplete:"off", value:ablWer(...ablJetzt())}), am = el("input", {type:"date", id:"kan-am", value:heute, max:heute});
+  if (auto) kanSpaeter = Date.now() + 36e5; /* wer schließt, wird nach einer Stunde oder beim nächsten Öffnen wieder erinnert */
+  dialog(auto ? "Kanüle wechseln" : "Kanülenwechsel eintragen", [
+    auto ? el("p", {style:"margin:0;font-size:1.15em;font-weight:700", text:spaet ? "Anis Kanüle muss gewechselt werden. Der Wechsel ist " + kanStand(f) + "." : "Heute muss Anis Kanüle gewechselt werden."}) : null,
+    S.kan && S.kan.datum ? el("p", {class:"muted", style:"margin:0", text:"Zuletzt gewechselt: " + kanTag(S.kan.datum) + (S.kan.wer ? ", " + S.kan.wer : "")}) : null,
+    el("label", {class:"f"}, "Gewechselt von", wer), el("label", {class:"f"}, "Gewechselt am", am)],
+    [knopf(auto ? "Später erinnern" : "Abbrechen", "", zu), knopf("Kanüle ist gewechselt", "primary", async () => {
+      const w = wer.value.trim(), d = am.value; if (!w) return toast("Bitte den Namen eintragen."); if (!d || d > heute) return toast("Bitte ein Datum bis heute wählen."); if (S.kan && S.kan.datum && d < S.kan.datum) return toast("Das liegt vor dem letzten Wechsel.");
+      zu(); const alt = S.kan && S.kan.datum ? {datum:S.kan.datum, wer:S.kan.wer || ""} : null;
+      if (await schreiben("kanuele", () => S.db.doc("wechsel/kanuele").set({alle:(S.kan && S.kan.alle) || 7, datum:d, wer:w, um:new Date().toISOString(), davor:alt}))) toast("Eingetragen. Nächster Wechsel: " + kanTag(addTage(d, (S.kan && S.kan.alle) || 7)) + "."); })]);
+}
+function kanKarte(){
+  const f = kanFaellig(); if (!f || (!S.chef && !S.ablauf.frei)) return null;
+  const n = kanTage(f), v = S.kan.davor;
+  return el("div", {class:"card", id:"kanKarte", style:"display:grid;gap:10px"},
+    el("div", {class:"row between"}, el("b", {text:"Kanülenwechsel"}), el("span", {class:"pill " + (n >= 0 ? "warn" : "nt"), text:kanStand(f)})),
+    el("div", {class:"small muted", text:"Zuletzt: " + kanTag(S.kan.datum) + (S.kan.wer ? ", " + S.kan.wer : "") + " · Nächster: " + kanTag(f)}),
+    el("div", {class:"row"}, knopf("Wechsel eintragen", n >= 0 ? "primary" : "", () => kanDialog(false)),
+      v && S.kan.um && Date.now() - new Date(S.kan.um) < 864e5 ? knopf("Letzten Eintrag zurücknehmen", "quiet", () => { kanSpaeter = Date.now() + 6e5; schreiben("kanuele", () => S.db.doc("wechsel/kanuele").set({alle:S.kan.alle || 7, datum:v.datum, wer:v.wer || "", um:null, davor:null})); }) : null));
+}
+setInterval(kanPruefen, 30000); document.addEventListener("visibilitychange", () => setTimeout(kanPruefen, 400));
+
 /* ---------- Daten für den Dienstplan ---------- */
 function aboDienste(){
   if (!S.db) return;
@@ -1508,13 +1544,14 @@ function aboDienste(){
   if (ab === dAb) return;
   dAb = ab; if (unsubD) unsubD(); if (unsubH) unsubH();
   unsubH = S.db.collection("haken").where("datum", ">=", ab).limit(1000).onSnapshot(s => { S.haken = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
-  unsubD = S.db.collection("dienste").where("datum", ">=", ab).limit(1000).onSnapshot(s => { S.dienste = s.docs.map(d => ({id:d.id, ...d.data()})); S.frisch.d = true; render(); }, subFehler);
+  unsubD = S.db.collection("dienste").where("datum", ">=", ab).limit(1000).onSnapshot(s => { S.dienste = s.docs.map(d => ({id:d.id, ...d.data()})); S.frisch.d = true; render(); setTimeout(kanPruefen, 600); }, subFehler);
 }
 function dienstStart(db){
   aboDienste();
   db.collection("stempel").orderBy("datum", "desc").limit(1000).onSnapshot(s => { S.stempel = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
   db.collection("verfuegbar").limit(1000).onSnapshot(s => { S.verf = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, subFehler);
   db.doc("einstellungen/ablauf").onSnapshot(s => { S.ablauf = s.exists ? {...s.data()} : {}; S.frisch.a = true; render(); }, () => {});
+  db.doc("wechsel/kanuele").onSnapshot(s => { S.kan = s.exists ? {...s.data()} : null; render(); setTimeout(kanPruefen, 600); }, () => {});
   db.doc("einstellungen/assistent").onSnapshot(s => { S.assi = s.exists ? {...s.data()} : {}; render(); }, () => {});
   window.claude.use("sample").then(sm => { SAMPLE = sm || null; $("aDiktat").hidden = !sm; $("vUpload").hidden = !sm; }).catch(() => {});
 }
@@ -1556,9 +1593,9 @@ function asTeile(t, hat){
 const asNorm = t => String(t || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9:]+/g, " ").trim();
 function asZustand(z){ $("as").dataset.z = z; $("as-lage").textContent = {bereit:AS.ton ? "Tipp auf mich und sprich" : "Meine Stimme ist aus. Schalte sie oben rechts ein.", hoert:"Ich höre zu …", spricht:"Tipp auf mich, um mich zu stoppen"}[z]; $("as-mik").setAttribute("aria-pressed", String(z === "hoert")); }
 function asStill(){ AS.lauf++; asMedienton(false); if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); for (const q of AS.toene) { q.onended = null; try { q.stop(); } catch(e){} } AS.toene = []; if (AS.rec){ const r = AS.rec; AS.rec = null; try { r.abort(); } catch(e){} } }
-/* Nachts ist die Stimme beim Pflegeteam von sich aus aus, damit niemand geweckt wird. Bei der Verwalterin ist sie immer an. Die Wahl wird je Tag und Nacht gemerkt. */
+/* Die Stimme ist bei allen von sich aus an, auch nachts (Wunsch der Verwalterin). Die Wahl wird je Tag und Nacht gemerkt. */
 const asTonKey = () => "assistent-stimme-" + (asNacht() ? "nacht" : "tag");
-function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v ? v === "an" : S.chef || !asNacht(); asTonZeigen(); }
+function asTonLaden(){ let v = null; try { v = localStorage.getItem(asTonKey()); } catch(e){} AS.ton = v !== "aus"; asTonZeigen(); }
 function asTonZeigen(){ $("as-ton").textContent = AS.ton ? "Stimme ist an" : "Stimme einschalten"; $("as-ton").setAttribute("aria-pressed", String(AS.ton)); }
 $("as-ton").addEventListener("click", () => { AS.ton = !AS.ton; if (AS.ton) asKlang(); try { localStorage.setItem(asTonKey(), AS.ton ? "an" : "aus"); } catch(e){} asTonZeigen(); if (AS.ton){ if ($("as").dataset.z === "bereit") asSagen($("as-satz").textContent); } else if ($("as").dataset.z !== "hoert"){ asStill(); asZustand("bereit"); } });
 /* iPhone: Im Stummmodus schweigt die Sprachausgabe. Eine lautlose Tonspur schaltet auf Medienton um, wie bei Musik. */
